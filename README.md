@@ -62,7 +62,8 @@ models use a visual animation for the extra axle because AC bus physics has
 four tire contact points.
 
 The installed OMSI `KMB_AllRoutes_Full.hof` file provides **1,674 route and
-destination entries**. From the repository root, search by route number or
+destination entries**. The display tool uses Python 3.11 or later with
+NumPy and Pillow. From the repository root, search by route number or
 destination name. The left column gives the HOF entry number. For example,
 route 51 includes entry 123 for Nina Tower and entry 124 for Sheung Tsuen.
 
@@ -76,12 +77,13 @@ entry. Use `all` to update every bus or specify `e200`, `e6m`, `atenu`,
 `atee`, `scania`, or `dragon` for one bus. You can also double-click
 `tools/set_kmb_bus_display.cmd` to choose a bus and destination interactively.
 Refresh the skins in Content Manager and select **KMB CUSTOM** before
-driving. Each bus has one reusable custom skin. Where artwork is missing or
-a panel is blank, the updater records the fallback it used.
+driving. Each bus has one reusable custom skin. If a bitmap is unavailable
+or its panel is blank, the updater records the artwork or HOF text it used.
 
 For the same destination on CSP Traffic Planner buses, first apply the
 entry to `all`, then rebuild their models with the updated sign textures
-while Assetto Corsa is closed.
+while Assetto Corsa is closed. Build fresh LODs after changing a route
+because the traffic LOD cache includes the sign textures.
 
 ```powershell
 python tools/build_kmb_planner_traffic.py --skin kmb_custom_route --output outputs/KMB_AI --install

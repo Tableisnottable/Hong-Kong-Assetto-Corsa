@@ -53,28 +53,55 @@ def read_hof(path: Path) -> list[dict[str, str]]:
     return entries
 
 
-def choose(items: list[dict[str, str]], title: str) -> dict[str, str]:
-    for n, item in enumerate(items, 1):
-        print(f"{n:>3}. {item['route']:<8} {item['destination']}")
+def route_label(destination, fallback):
+    match = re.match(r"^([A-Za-z0-9]+)\s+(.+)$", destination.strip())
+    if not match:
+        return fallback, destination
+    token, text = match.groups()
+    # The installed full HOF uses Y/Z/V as direction markers (51Y/51Z).
+    if re.fullmatch(r"[A-Za-z]?\d+[A-UW-X]?[VYZ]", token):
+        token = token[:-1]
+    return token, text
+
+
+def find_destinations(indexed_entries, query):
+    query = query.strip().casefold()
+    if not query:
+        return []
+    exact, partial = [], []
+    for index, entry in indexed_entries:
+        route, destination = route_label(entry["destination"], entry["route"])
+        label = f"{route} {destination}".casefold()
+        if query in (route.casefold(), entry["route"].casefold(), label):
+            exact.append((index, entry))
+        elif query in label:
+            partial.append((index, entry))
+    return exact or partial
+
+
+def print_destinations(indexed_entries):
+    for index, item in indexed_entries:
+        route, destination = route_label(item["destination"], item["route"])
+        print(f"{index}\t{route}\t{destination}\t{';'.join(item['bitmaps'])}")
+
+
+def choose(items):
     while True:
-        value = input(title).strip()
-        if value.isdigit() and 1 <= int(value) <= len(items):
-            return items[int(value) - 1]
-        matches = [x for x in items if value.casefold() in (x["route"] + " " + x["destination"]).casefold()]
+        print_destinations(items)
+        value = input("Enter a displayed HOF entry number or narrow the search: ").strip()
+        if value.isdecimal() and (selected := dict(items).get(int(value))) is not None:
+            return selected
+        matches = find_destinations(items, value)
         if len(matches) == 1:
-            return matches[0]
+            return matches[0][1]
         if matches:
             items = matches
-            print(f"{len(items)} matches:")
-            for n, item in enumerate(items, 1):
-                print(f"{n:>3}. {item['route']:<8} {item['destination']}")
         else:
-            print("No matching route or destination. Enter a displayed number or search text.")
+            print("No matching route or destination.")
 
 
 def main() -> int:
-    # Import here: prepare_kmb_displays shares the HOF reader in this module.
-    from prepare_kmb_displays import PROFILES, prepare, route_label
+    from prepare_kmb_displays import PROFILES, prepare
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bus", nargs="?", choices=["all", *PROFILES])
@@ -87,6 +114,8 @@ def main() -> int:
                            help="select the exact one-based entry shown by --list")
     parser.add_argument("--output", type=Path, help="local generated files and backups")
     args = parser.parse_args()
+    if args.bus is None and (args.list or args.query is not None or args.entry is not None):
+        args.bus = "all"
     if args.bus is None:
         choices = ["all", *PROFILES]
         for i, family in enumerate(choices, 1):
@@ -108,16 +137,13 @@ def main() -> int:
     if not entries:
         print(f"No destination entries found in {hof}", file=sys.stderr)
         return 2
+    indexed_entries = list(enumerate(entries, 1))
     if args.list:
-        for index, item in enumerate(entries, 1):
-            route, destination = route_label(item["destination"], item["route"])
-            print(f"{index}\t{route}\t{destination}\t{';'.join(item['bitmaps'])}")
+        if args.entry is not None:
+            parser.error("--list can be filtered with --query")
+        matches = indexed_entries if args.query is None else find_destinations(indexed_entries, args.query)
+        print_destinations(matches)
         return 0
-    running = subprocess.run(["tasklist", "/FI", "IMAGENAME eq acs.exe", "/FO", "CSV", "/NH"],
-                             capture_output=True, text=True, check=True)
-    if '"acs.exe"' in running.stdout.lower():
-        print("Close Assetto Corsa before changing destination skins.", file=sys.stderr)
-        return 2
     if args.entry is not None:
         if not 1 <= args.entry <= len(entries):
             print(f"HOF entry must be between 1 and {len(entries)}.", file=sys.stderr)
@@ -126,12 +152,23 @@ def main() -> int:
     else:
         query = (args.query if args.query is not None else
                  input("Route number (or part of a destination): ").strip()).strip()
-        matches = [x for x in entries if query.casefold() in
-                   (" ".join(route_label(x["destination"], x["route"]))).casefold()]
-        if not query or not matches:
+        matches = find_destinations(indexed_entries, query)
+        if not matches:
             print("No matching route found.", file=sys.stderr)
             return 2
-        selected = choose(matches, "Choose destination number: ") if len(matches) > 1 else matches[0]
+        if len(matches) == 1:
+            selected = matches[0][1]
+        elif args.query is not None:
+            print_destinations(matches)
+            print("Several destinations match. Run again with --entry NUMBER.", file=sys.stderr)
+            return 2
+        else:
+            selected = choose(matches)
+    running = subprocess.run(["tasklist", "/FI", "IMAGENAME eq acs.exe", "/FO", "CSV", "/NH"],
+                             capture_output=True, text=True, check=True)
+    if '"acs.exe"' in running.stdout.lower():
+        print("Close Assetto Corsa before changing destination skins.", file=sys.stderr)
+        return 2
     route, destination = route_label(selected["destination"], selected["route"])
     filename = selected["bitmaps"][0] if selected["bitmaps"] else "__render_from_hof__.bmp"
     routes = [("kmb_custom_route", route, destination, filename)]

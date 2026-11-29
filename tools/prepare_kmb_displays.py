@@ -11,7 +11,6 @@ import hashlib
 import io
 import json
 from pathlib import Path
-import re
 import shutil
 import struct
 import subprocess
@@ -20,7 +19,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from kn5_tools import Kn5, Node
 from repair_omsi_bus_physics import AC, bounds
-from set_kmb_bus_display import VEHICLES, read_hof
+from set_kmb_bus_display import VEHICLES, find_destinations, print_destinations, read_hof, route_label
 
 PROFILES = {
     "e200": dict(id="kmb_e200_drivable", source="ADL_E200_KMB_AAU_with_OrangePai", colour="orange", art="Anzeigen/HANOVER_ORANGE_FULL"),
@@ -36,18 +35,6 @@ PRESETS = [
     ("51_sheung_tsuen", "51", "Sheung Tsuen / 上村", "51Z.bmp"),
     ("51_nina_tower", "51", "Tsuen Wan (Nina Tower) / 荃灣（如心廣場）", "51Y.bmp"),
 ]
-
-
-def route_label(destination, fallback):
-    match = re.match(r"^([A-Za-z0-9]+)\s+(.+)$", destination.strip())
-    if not match:
-        return fallback, destination
-    token, text = match.groups()
-    # The installed full HOF uses Y/Z/V as direction markers (51Y/51Z).
-    # Preserve actual route suffixes such as A, B, M and X.
-    if re.fullmatch(r"[A-Za-z]?\d+[A-UW-X]?[VYZ]", token):
-        token = token[:-1]
-    return token, text
 
 
 def dds(image):
@@ -221,15 +208,21 @@ def artwork(profile, family, route, destination, filename, face, size):
         path = None
         warning = "Route-number rollblind rendered from the selected route data"
     if path:
-        panel, crop = crop_art(path, face)
-        fitted = ImageOps.contain(panel, size, Image.Resampling.NEAREST)
-        image = Image.new("RGB", size, "black")
-        image.paste(fitted, ((size[0] - fitted.width) // 2, (size[1] - fitted.height) // 2))
-        origin = dict(source=str(path), sha256=hashlib.sha256(path.read_bytes()).hexdigest(), crop=crop)
-    else:
-        image = text_art(route, destination, face, profile["colour"], size)
-        origin = dict(source="HOF/preset route text", rendered_fallback=True)
-    if np.asarray(image).max() == 0:
+        try:
+            panel, crop = crop_art(path, face)
+            if panel.getbbox():
+                fitted = ImageOps.contain(panel, size, Image.Resampling.NEAREST)
+                image = Image.new("RGB", size, "black")
+                image.paste(fitted, ((size[0] - fitted.width) // 2, (size[1] - fitted.height) // 2))
+                if image.getbbox():
+                    origin = dict(source=str(path), sha256=hashlib.sha256(path.read_bytes()).hexdigest(), crop=crop)
+                    return image, {**origin, "warning": warning, "colour": profile["colour"]}
+            warning = f"Blank {face} panel in {path.name}; rendered from HOF destination text"
+        except (OSError, ValueError):
+            warning = f"Unreadable {path.name}; rendered from HOF destination text"
+    image = text_art(route, destination, face, profile["colour"], size)
+    origin = dict(source="HOF/preset route text", rendered_fallback=True)
+    if not image.getbbox():
         raise ValueError(f"Blank {family} {route} {face} artwork")
     return image, {**origin, "warning": warning, "colour": profile["colour"]}
 
@@ -238,10 +231,20 @@ def prepare(car, family, routes, output, install):
     profile = PROFILES[family]
     model_path = car / (car.name + ".kn5")
     model = Kn5(model_path)
+    original_nodes = {id(node) for _, node in model.root.walk()}
     panel_nodes = panels(model, family)
     expected = {"front", "side", "rear"} if family != "dragon" else {"front", "front_number", "side_number", "rear_number"}
     if not expected.issubset(panel_nodes):
         raise ValueError(f"Missing destination faces on {family}: {expected - panel_nodes.keys()}")
+    # Prepared cars already bind each sign to its own skin texture. Legacy
+    # cars and preset generation still go through the model preparation step.
+    skin_only = all(skin == "kmb_custom_route" for skin, _, _, _ in routes) and all(
+        id(node) in original_nodes
+        and model.materials[node.material_id]["maps"] == [
+            dict(name="txDiffuse", slot=0, texture=f"kmb_destination_{face}.dds")
+        ]
+        for face, node in panel_nodes.items()
+    )
     backup = output / "backups" / family
     embedded, entries = {}, []
     for skin_name, route, destination, filename in routes:
@@ -277,24 +280,28 @@ def prepare(car, family, routes, output, install):
                 for path in skin.glob("*.dds"):
                     rel = Path("skins/0_kmb") / path.name
                     backup_write(car / rel, path.read_bytes(), backup, rel)
-    # Use the same unique materials for original E200/E6M panels and new ones.
-    for face, node in panel_nodes.items():
-        mat = copy.deepcopy(model.materials[node.material_id])
-        mat["name"] = "KMB_DESTINATION_" + face.upper()
-        mat["props"]["ksEmissive"] = (0., 0., 0., .35, .35, .35, 0., 0., 0., 0.) if family == "dragon" else (0., 0., 0., .7, .7, .7, 0., 0., 0., 0.)
-        mat["maps"] = [dict(name="txDiffuse", slot=0, texture=f"kmb_destination_{face}.dds")]
-        model.materials[node.material_id] = mat
-    model.rebuild_prefix(embedded)
-    dest = output / "cars" / car.name / model_path.name
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    model.write(dest)
-    reread = Kn5(dest)
-    if len([n for _, n in reread.root.walk() if n.name.startswith("KMB_DESTINATION_")]) != len(panel_nodes):
-        raise ValueError("Duplicate/missing sign geometry after KN5 serialization")
-    if install:
-        backup_write(model_path, dest.read_bytes(), backup, model_path.name)
+    dest = model_path
+    if not skin_only:
+        # Use the same unique materials for original E200/E6M panels and new ones.
+        for face, node in panel_nodes.items():
+            mat = copy.deepcopy(model.materials[node.material_id])
+            mat["name"] = "KMB_DESTINATION_" + face.upper()
+            mat["props"]["ksEmissive"] = (0., 0., 0., .35, .35, .35, 0., 0., 0., 0.) if family == "dragon" else (0., 0., 0., .7, .7, .7, 0., 0., 0., 0.)
+            mat["maps"] = [dict(name="txDiffuse", slot=0, texture=f"kmb_destination_{face}.dds")]
+            model.materials[node.material_id] = mat
+        model.rebuild_prefix(embedded)
+        dest = output / "cars" / car.name / model_path.name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        model.write(dest)
+        reread = Kn5(dest)
+        if len([n for _, n in reread.root.walk() if n.name.startswith("KMB_DESTINATION_")]) != len(panel_nodes):
+            raise ValueError("Duplicate/missing sign geometry after KN5 serialization")
+        if install:
+            backup_write(model_path, dest.read_bytes(), backup, model_path.name)
+    with dest.open("rb") as model_file:
+        model_digest = hashlib.file_digest(model_file, "sha256").hexdigest()
     report = dict(car=car.name, family=family, panels=list(panel_nodes), colour=profile["colour"],
-                  installed=install, entries=entries, model_sha256=hashlib.sha256(dest.read_bytes()).hexdigest(),
+                  installed=install, entries=entries, model_sha256=model_digest, skin_only=skin_only,
                   limitations="Static skin selection; fallback artwork is explicitly recorded; no OMSI keypad scripting")
     (output / (family + "_displays.json")).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     return report
@@ -317,20 +324,17 @@ def main():
             raise SystemExit("Close AC before installing destination panels")
     hof = args.hof or VEHICLES / "ADL_E200_KMB_AAU_with_OrangePai/KMB_AllRoutes_Full.hof"
     routes = PRESETS.copy()
-    if args.route or args.list or args.entry:
-        items = read_hof(hof)
-        matches = [(i, x) for i, x in enumerate(items, 1) if not args.route or
-                   re.search(r"(?i)(?<![A-Z0-9])" + re.escape(args.route) + r"(?![A-Z0-9])",
-                             " ".join(route_label(x["destination"], x["route"])))]
+    if args.route is not None or args.list or args.entry is not None:
+        indexed_entries = list(enumerate(read_hof(hof), 1))
+        matches = indexed_entries if args.route is None else find_destinations(indexed_entries, args.route)
         if args.list:
-            for i, item in matches:
-                print(f"{i}: {item['route']} | {item['destination']}")
+            print_destinations(matches)
             return
-        if args.entry:
+        if args.entry is not None:
             matches = [(i, item) for i, item in matches if i == args.entry]
         if len(matches) != 1:
             raise SystemExit("Choose an exact destination with --list then --entry; found " + str(len(matches)))
-        index, selected = matches[0]
+        _, selected = matches[0]
         route, destination = route_label(selected["destination"], selected["route"])
         filename = selected["bitmaps"][0] if selected["bitmaps"] else None
         if filename is None:

@@ -3,8 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from prepare_kmb_displays import route_label
-from set_kmb_bus_display import read_hof
+from set_kmb_bus_display import find_destinations, read_hof, route_label
 
 
 class HofDisplayTests(unittest.TestCase):
@@ -41,6 +40,16 @@ VERS.bmp
                          ("X42C", "Yau Tong"))
         self.assertEqual(route_label("A12A Foo Estate", "fallback"),
                          ("A12A", "Foo Estate"))
+
+    def test_route_search_prefers_exact_route_and_preserves_hof_indices(self):
+        entries = [
+            (122, {"route": "025101", "destination": "251AY Sheung Tsuen"}),
+            (123, {"route": "005101", "destination": "51Y Nina Tower"}),
+            (124, {"route": "005102", "destination": "51Z Sheung Tsuen"}),
+        ]
+
+        self.assertEqual(find_destinations(entries, "51"), entries[1:])
+        self.assertEqual(find_destinations(entries, "sheung tsuen"), entries[::2])
 
 
 if __name__ == "__main__":
