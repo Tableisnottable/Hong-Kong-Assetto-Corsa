@@ -36,33 +36,38 @@ def mesh_blob(name,attr,tris,material_id,cast_shadows=True,visible=True,lodout=8
     center=(vv[:,:3].min(axis=0)+vv[:,:3].max(axis=0))/2;radius=float(np.linalg.norm(vv[:,:3]-center,axis=1).max())
     return pack('I',2)+string(name)+pack('IB3BI',0,1,int(cast_shadows),int(visible),0,len(vv))+vv.tobytes()+pack('I',len(indices))+indices.astype('<u2').tobytes()+pack('II6fB',material_id,0,0,lodout,*center,radius,1)
 
-def export(path,objects,materials,textures,dummies,material_settings=None):
+def export_arrays(path,meshes,materials,textures,dummies,material_settings=None,root_name='HK01_KamTin_Test'):
     mat_ids={name:i for i,(name,texture) in enumerate(materials)}
     blobs=[];report=[]
-    for ob in objects:
-        attr,tris=mesh_arrays(ob)
-        if not np.isfinite(attr).all():raise ValueError('Nonfinite mesh attributes: '+ob.name)
+    for name,attr,tris,mat,cast_shadows,visible,lodout in meshes:
+        if not np.isfinite(attr).all():raise ValueError('Nonfinite mesh attributes: '+name)
         if not len(tris):continue
         # Visual GIS cuts and decimation can collapse tiny fragments at float32
         # precision. Keep physical meshes byte-for-byte unchanged.
-        if not ob.name[:1].isdigit():
+        if not name[:1].isdigit():
             xyz=attr[tris,:3].astype(np.float64)
             valid=np.linalg.norm(np.cross(xyz[:,1]-xyz[:,0],xyz[:,2]-xyz[:,0]),axis=1)>2e-8
             tris=tris[valid]
             if not len(tris):continue
-        mat=ob.data.materials[0].name
         # 5k triangles per node bounds the worst-case unique vertices at15k.
         for j in range(0,len(tris),5000):
-            part=tris[j:j+5000];name=ob.name if len(tris)<=5000 else f'{ob.name}_{j//5000:03d}'
-            blobs.append(mesh_blob(name,attr,part,mat_ids[mat],bool(ob.get('cast_shadows',True)),bool(ob.get('renderable',True)),float(ob.get('lodout',8000))))
-            report.append({'name':name,'triangles':len(part),'material':mat})
+            part=tris[j:j+5000];node_name=name if len(tris)<=5000 else f'{name}_{j//5000:03d}'
+            blobs.append(mesh_blob(node_name,attr,part,mat_ids[mat],cast_shadows,visible,lodout))
+            report.append({'name':node_name,'triangles':len(part),'material':mat})
     with path.open('wb') as f:
         f.write(b'sc6969'+pack('II',5,len(textures)))
         for name,p in textures:
             b=p.read_bytes();f.write(pack('I',1)+string(name)+pack('I',len(b))+b)
         f.write(pack('I',len(materials)))
         for name,texture in materials:f.write(material(name,texture,**((material_settings or {}).get(name,{}))))
-        f.write(dummy('HK01_KamTin_Test',len(blobs)+len(dummies)))
+        f.write(dummy(root_name,len(blobs)+len(dummies)))
         for name,matrix in dummies:f.write(dummy(name,0,matrix))
         for blob in blobs:f.write(blob)
     return {'file':str(path),'bytes':path.stat().st_size,'mesh_nodes':len(blobs),'triangles':sum(x['triangles'] for x in report),'materials':len(materials),'embedded_textures':len(textures),'nodes':report}
+
+
+def export(path,objects,materials,textures,dummies,material_settings=None):
+    meshes=((ob.name,*mesh_arrays(ob),ob.data.materials[0].name,
+             bool(ob.get('cast_shadows',True)),bool(ob.get('renderable',True)),
+             float(ob.get('lodout',8000))) for ob in objects)
+    return export_arrays(path,meshes,materials,textures,dummies,material_settings)

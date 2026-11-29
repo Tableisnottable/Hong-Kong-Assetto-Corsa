@@ -134,6 +134,10 @@ whole-territory bulk downloads through the pilot collector.
 
 ## Game production
 
+The first regional free-roam builds and testing steps are documented in
+[Regional tracks](REGIONAL_TRACKS.md). The detailed Kam Tin pilot and its
+building work continue on the same coordinate system.
+
 ### Pick an area on the map
 
 The browser workflow follows [Earth2Cities](https://mods.paradoxplaza.com/mods/140919/Windows):

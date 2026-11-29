@@ -7,19 +7,22 @@ released as separate regional tracks. The scope includes the catalogue's
 **13 driving-test centres and 31 route records**. Several of those records
 still need route and location verification.
 
-**Current status · November 29, 2026.** The territory-wide source master and
-detailed Kam Tin inputs are prepared, and the browser picker covers **61
-regions**. The last local installation check found **Kam Tin
-`0.3-full-loop`**, a provisional 3.445 km driving loop. The full Hong Kong
-release is still in development. The **431 m section between Kam Tin
-checkpoints 1 and 2** now has a source-fitted road in Blender. Junctions,
-roadside detail and game export are pending. **Route Twisk RWE / Repack Test**
-is the visual benchmark. [Kam Tin pilot road](projects/hk01_kam_tin/PILOT_ROAD.md)
+**Current status · November 29, 2026.** The first territory-wide build
+exported and installed **55 regional free-roam tracks** from **61 source
+regions**, covering about **4,648 km of mapped at-grade road lines**.
+The tracks passed file and spawn checks. In-game driving and performance
+await testing. Bridge decks, tunnels, detailed scenery and verified exam
+itineraries remain in development. [Regional tracks](projects/hk01_kam_tin/REGIONAL_TRACKS.md)
+
+The detailed **431 m section between Kam Tin checkpoints 1 and 2** has its
+own source-fitted Blender road. **Route Twisk RWE / Repack Test** is the
+visual benchmark. [Kam Tin pilot road](projects/hk01_kam_tin/PILOT_ROAD.md)
 
 ## Start here / 從這裏開始
 
 | Workstream / 工作 | Current scope / 目前範圍 | Guide / 文件 |
 | --- | --- | --- |
+| Regional tracks / 區域地圖 | 55 local solo Practice tracks with road surfaces, terrain and simplified buildings | [Build and test](projects/hk01_kam_tin/REGIONAL_TRACKS.md) |
 | Region picker / 地圖選區 | Select a 6 × 6 km area and prepare its terrain, road lines and building footprints | [Open the region picker](#region-picker--地圖選區) |
 | KMB buses / 九巴 | Six converted buses with OMSI-derived physics, selectable route displays and CSP Traffic Planner models | [Bus guide](docs/kmb_bus_test.md) · [Route display instructions](projects/kmb_bus_tools/README.md#set-a-route-display) |
 | Kam Tin / 錦田 | Provisional 3.445 km loop on the development PC and a checkpoint 1–2 road review in Blender | [Project README](projects/hk01_kam_tin/README.md) · [Pilot road](projects/hk01_kam_tin/PILOT_ROAD.md) · [Testing](projects/hk01_kam_tin/TESTING.md) |
