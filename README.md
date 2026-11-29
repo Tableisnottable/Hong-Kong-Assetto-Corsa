@@ -7,14 +7,14 @@ released as separate regional tracks. The scope includes the catalogue's
 **13 driving-test centres and 31 route records**. Several of those records
 still need route and location verification.
 
-**Current status · November 26, 2026.** The territory-wide source master and
+**Current status · November 29, 2026.** The territory-wide source master and
 detailed Kam Tin inputs are prepared, and the browser picker covers **61
 regions**. The last local installation check found **Kam Tin
 `0.3-full-loop`**, a provisional 3.445 km driving loop. The full Hong Kong
-release is still in development. The next playable milestone is the **431 m
-section between Kam Tin checkpoints 1 and 2**, with accurate road edges,
-continuous collision and improved roadside buildings. **Route Twisk RWE /
-Repack Test** is the visual benchmark. [Kam Tin building review](projects/hk01_kam_tin/BUILDING_REVIEW.md)
+release is still in development. The **431 m section between Kam Tin
+checkpoints 1 and 2** now has a source-fitted road in Blender. Junctions,
+roadside detail and game export are pending. **Route Twisk RWE / Repack Test**
+is the visual benchmark. [Kam Tin pilot road](projects/hk01_kam_tin/PILOT_ROAD.md)
 
 ## Start here / 從這裏開始
 
@@ -22,7 +22,7 @@ Repack Test** is the visual benchmark. [Kam Tin building review](projects/hk01_k
 | --- | --- | --- |
 | Region picker / 地圖選區 | Select a 6 × 6 km area and prepare its terrain, road lines and building footprints | [Open the region picker](#region-picker--地圖選區) |
 | KMB buses / 九巴 | Six converted buses with OMSI-derived physics, selectable route displays and CSP Traffic Planner models | [Bus guide](docs/kmb_bus_test.md) · [Route display instructions](projects/kmb_bus_tools/README.md#set-a-route-display) |
-| Kam Tin / 錦田 | Provisional 3.445 km loop available on the development PC. Checkpoint 1–2 quality pass in development. | [Project README](projects/hk01_kam_tin/README.md) · [Status](projects/hk01_kam_tin/STATUS.md) · [Testing](projects/hk01_kam_tin/TESTING.md) |
+| Kam Tin / 錦田 | Provisional 3.445 km loop on the development PC and a checkpoint 1–2 road review in Blender | [Project README](projects/hk01_kam_tin/README.md) · [Pilot road](projects/hk01_kam_tin/PILOT_ROAD.md) · [Testing](projects/hk01_kam_tin/TESTING.md) |
 | Required map quality / 地圖品質目標 | Route Twisk reference standard and outstanding road, junction and scenery work | [Quality requirements](projects/hk01_kam_tin/REFERENCE_QUALITY.md) |
 | Map source data / 地圖來源資料 | Whole-Hong-Kong master and regional inputs; detailed Kam Tin full-loop terrain, maps, imagery and buildings | [Full-HK master](projects/hk01_kam_tin/FULL_HONG_KONG.md) · [Data locations](projects/hk01_kam_tin/MAP_DATA.md) |
 | Earlier road-test tools / 早期考場工具 | Tin Kwong Road blockout and multi-centre experiments | Historical development notes below; [production plan](docs/map-production-plan.md) |
@@ -61,32 +61,36 @@ drivable cars and as separate CSP Traffic Planner vehicles. The three-axle
 models use a visual animation for the extra axle because AC bus physics has
 four tire contact points.
 
-The OMSI `KMB_AllRoutes_Full.hof` file provides **1,674 route and destination
-entries**. List the destinations, then apply an indexed entry to all six bus
-skins:
+The installed OMSI `KMB_AllRoutes_Full.hof` file provides **1,674 route and
+destination entries**. From the repository root, search by route number or
+destination name. The left column gives the HOF entry number. For example,
+route 51 includes entry 123 for Nina Tower and entry 124 for Sheung Tsuen.
 
 ```powershell
-python tools/set_kmb_bus_display.py all --list
+python tools/set_kmb_bus_display.py --list --query 51
 python tools/set_kmb_bus_display.py all --entry 123
 ```
 
-Replace `123` with the entry number. You can also search by route or
-destination with `python tools/set_kmb_bus_display.py all --query "Tai Mo Shan"`.
-In Content Manager, refresh the skins and select the generated `KMB CUSTOM`
-skin before driving. This chooses the display before the session. To show the
-same destination on Traffic Planner buses, rebuild and install their embedded
-display models after setting the route:
+Omit `--query` to list the entire HOF. Close Assetto Corsa before applying an
+entry. Use `all` to update every bus or specify `e200`, `e6m`, `atenu`,
+`atee`, `scania`, or `dragon` for one bus. You can also double-click
+`tools/set_kmb_bus_display.cmd` to choose a bus and destination interactively.
+Refresh the skins in Content Manager and select **KMB CUSTOM** before
+driving. Each bus has one reusable custom skin. Where artwork is missing or
+a panel is blank, the updater records the fallback it used.
+
+For the same destination on CSP Traffic Planner buses, first apply the
+entry to `all`, then rebuild their models with the updated sign textures
+while Assetto Corsa is closed.
 
 ```powershell
-python tools/build_kmb_planner_traffic.py --skin kmb_custom_route --output outputs/KMB_AI --reuse-lods --install
+python tools/build_kmb_planner_traffic.py --skin kmb_custom_route --output outputs/KMB_AI --install
 python tools/validate_kmb_planner_traffic.py --output outputs/KMB_AI
 ```
 
-Close Assetto Corsa before installing or rebuilding its traffic models. Large
-bus models, generated sign textures, sound banks and backups stay local under
-`outputs/` or the AC installation. The OMSI route keypad and passenger systems
-are not included. See the [bus testing guide](docs/kmb_bus_test.md) and [local
-bus tools](projects/kmb_bus_tools/README.md) for details.
+The signs are set before a session. Large bus models, generated sign
+textures, sound banks and backups stay local. See the [bus testing
+guide](docs/kmb_bus_test.md) and [local bus tools](projects/kmb_bus_tools/README.md).
 
 ## Kam Tin regional map / 錦田區域地圖
 
