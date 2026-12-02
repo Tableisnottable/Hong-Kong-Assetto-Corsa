@@ -24,6 +24,7 @@ visual benchmark. [Kam Tin pilot road](projects/hk01_kam_tin/PILOT_ROAD.md)
 | --- | --- | --- |
 | Regional tracks / 區域地圖 | 55 local solo Practice tracks with road surfaces, terrain and simplified buildings | [Build and test](projects/hk01_kam_tin/REGIONAL_TRACKS.md) |
 | Region picker / 地圖選區 | Select a 6 × 6 km area and prepare its terrain, road lines and building footprints | [Open the region picker](#region-picker--地圖選區) |
+| Hong Kong road vehicles / 香港道路車輛 | Local Crown Comfort LPG taxi test build and a wider vehicle catalogue | [Road vehicle builds](#hong-kong-road-vehicles--香港道路車輛) |
 | KMB buses / 九巴 | Six converted buses with OMSI-derived physics, selectable route displays and CSP Traffic Planner models | [Bus guide](docs/kmb_bus_test.md) · [Route display instructions](projects/kmb_bus_tools/README.md#set-a-route-display) |
 | Kam Tin / 錦田 | Provisional 3.445 km loop on the development PC and a checkpoint 1–2 road review in Blender | [Project README](projects/hk01_kam_tin/README.md) · [Pilot road](projects/hk01_kam_tin/PILOT_ROAD.md) · [Testing](projects/hk01_kam_tin/TESTING.md) |
 | Required map quality / 地圖品質目標 | Route Twisk reference standard and outstanding road, junction and scenery work | [Quality requirements](projects/hk01_kam_tin/REFERENCE_QUALITY.md) |
@@ -53,6 +54,27 @@ footprints and shared road boundary points for that area. These files are
 inputs for Blender and track authoring. The generated picker, geographic
 data and game assets stay local.
 [Regional authoring guide](projects/hk01_kam_tin/FULL_HONG_KONG.md#pick-an-area-on-the-map)
+
+## Hong Kong road vehicles / 香港道路車輛
+
+The first road-car build is **Toyota Crown Comfort | Hong Kong LPG Taxi**
+(`hk_crown_comfort_lpg`). It uses the locally installed HK51/DanielDi
+Crown Comfort model with urban red, New Territories green and Lantau blue
+skins. The test calibration targets 114 bhp at the engine and uses a
+four-speed rear-wheel-drive transmission. The torque curve, ratios and mass
+are estimates. The build retains the model's cockpit, gauges and sounds and
+binds three separate mirror surfaces. File checks passed. Handling, mirror
+rendering, sound and automatic shifting await in-game checks.
+
+With AC closed and `hk51_traffic_toyota_crown_comfort` installed, run
+`python tools/build_hk_crown_comfort.py --install` from the repository root.
+Use Python 3.11 or later with NumPy and Pillow. Omit `--install` to stage a
+build under `outputs/HK_ROAD_CARS`. In Content Manager, select the new taxi
+in Practice and enable **Automatic gearbox** under assists if you want
+automatic shifts. The generated car and its third-party assets stay local.
+
+The [vehicle catalogue](docs/traffic_vehicle_list.md) records candidates
+across private cars, commercial vehicles and public-service fleets.
 
 ## KMB buses / 九巴
 
