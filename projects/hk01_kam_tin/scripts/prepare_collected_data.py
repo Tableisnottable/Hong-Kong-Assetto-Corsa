@@ -96,7 +96,7 @@ def orthophoto_summary(raw, catalog, bounds):
             "georeferencing": "Companion TIFF world file; horizontal CRS from LandsD TDOP metadata"}
 
 
-def terrain_crop(folders, bounds, output, prefix="pilot"):
+def terrain_crop(folders, bounds, output, prefix="pilot", origin=(826000, 833000)):
     west, south, east, north = bounds
     cell = 0.5
     result = np.full((round((north - south) / cell), round((east - west) / cell)), np.nan, dtype=np.float32)
@@ -138,7 +138,7 @@ def terrain_crop(folders, bounds, output, prefix="pilot"):
     np.savez_compressed(output / filename, z=result, cell_m=cell,
                         west_edge=west, north_edge=north,
                         x_first_center=west + cell / 2, y_first_center=north - cell / 2,
-                        horizontal_epsg=2326, origin_epsg2326=[826000, 833000])
+                        horizontal_epsg=2326, origin_epsg2326=origin)
     return {"file": (output / filename).relative_to(ROOT).as_posix(), "shape": list(result.shape),
             "pixel_size_m": cell, "nodata_pixels": missing,
             "min_native_height_m": float(result.min()), "max_native_height_m": float(result.max()),

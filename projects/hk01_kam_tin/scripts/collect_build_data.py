@@ -91,11 +91,12 @@ def inspect_archive(path):
 
 
 class Collector:
-    def __init__(self, raw, total_mib, file_mib, previous_records=()):
+    def __init__(self, raw, total_mib, file_mib, previous_records=(), *, whole_file_range=False):
         self.raw = raw
         self.limit = total_mib * 1024**2
         self.file_limit = file_mib * 1024**2
         self.network_bytes = 0
+        self.whole_file_range = whole_file_range
         self.lock = threading.Lock()
         self.previous = {record["name"]: record for record in previous_records}
 
@@ -121,15 +122,23 @@ class Collector:
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 temporary = destination.with_suffix(destination.suffix + ".partial")
                 try:
-                    req = urllib.request.Request(url, headers={"User-Agent": "HK1to1-MapData/1.0"})
+                    headers = {"User-Agent": "HK1to1-MapData/1.0"}
+                    if self.whole_file_range:
+                        headers["Range"] = "bytes=0-"
+                    req = urllib.request.Request(url, headers=headers)
                     with urllib.request.urlopen(req, timeout=240) as response:
                         checked_url(response.url)
                         expected = int(response.headers.get("Content-Length", "0"))
+                        if response.status == 206 and self.whole_file_range:
+                            size = int(response.headers["Content-Range"].rsplit("/", 1)[1])
+                            if response.headers["Content-Range"] != f"bytes 0-{size - 1}/{size}":
+                                raise ValueError("The server did not return the whole archive")
+                            expected = size
                         if expected > self.file_limit:
                             raise ValueError("Download exceeds per-file budget")
                         received = 0
                         with temporary.open("wb") as out:
-                            while chunk := response.read(1024**2):
+                            while chunk := response.read1(1024**2):
                                 received += len(chunk)
                                 with self.lock:
                                     self.network_bytes += len(chunk)

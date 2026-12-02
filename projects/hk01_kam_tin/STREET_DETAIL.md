@@ -1,0 +1,67 @@
+# Street-level quality for Hong Kong 1:1
+
+Use the existing regional tracks for geographic coverage. Build the scenery
+visible from each driving corridor as a detailed local layer. Chung Ngai
+Street (忠義街, also mapped as Chung Yee Street) is the dense urban sample.
+Route Twisk RWE / Repack Test remains the driver-height comparison.
+
+## Chung Ngai Street sample
+
+The 520 × 430 m review area includes Chung Yee Street and its hillside context.
+The first local Blender comparison uses the 20 m regional terrain and a
+5 m mesh from the same Lands Department grid. Both views use the January 2025
+orthophoto. The detailed view also includes 79 clean official building
+models matched by geographic reference across 89 building footprints. The
+image is a placement reference. Flat shadows, roof images and tree crowns
+visible in it still need to be replaced by authored surfaces and objects.
+
+The iB1000 extract provides road and pedestrian linework, spot heights and
+utility features as placement references. Preserve the identity and height
+of buildings and road decks throughout editing. Use the 0.5 m LiDAR crop
+when available to recover finer ground shape around the streets.
+
+## Produce the driving corridor
+
+1. **Ground and streets.** Build pavement and walkways to the mapped road
+   margins. Fit the profile to LiDAR and spot heights where they support the
+   road. Model deck, tunnel and retaining-wall geometry separately. Put
+   the terrain boundary at the actual base of a wall or kerb and preserve
+   the level on each side. Join crossroads and run collision checks through
+   both lanes and turns.
+2. **Materials and landmarks.** Use the official clean building geometry as
+   a starting point. Give roadside façades real window, door and balcony
+   depth, then use appropriately licensed material atlases for repetition
+   and surface detail. Place high-detail geometry where it changes the
+   silhouette. Use the aerial image to place sports courts, rooftops and
+   paths. Author asphalt, paint, concrete and wall materials at a physical
+   scale so they hold up when viewed from the car.
+3. **Vegetation and street furniture.** Add trunks, varied crowns and
+   undergrowth at source-supported locations. If a reconstructed reference
+   surface includes baked canopy geometry, replace it only after separating
+   it from roofs and terrain. Add local kerbs, gullies, railings, lamps
+   and signs where the mapped and street-level references support them.
+4. **Levels of detail and review.** Concentrate full geometry and texture
+   density close to the road. Use shared materials, simpler building meshes,
+   and tree billboards in the distance. Compare at driver height in both
+   directions in Assetto Corsa with the same car, time, weather and CSP
+   settings as Route Twisk. Check how the level changes look in motion
+   and measure frame time on the user's PC before applying the same scale
+   of detail elsewhere.
+
+## Rebuild the local review
+
+Run from the repository root after preparing the
+[Hong Kong source master](FULL_HONG_KONG.md#rebuild-the-master).
+
+```powershell
+python projects/hk01_kam_tin/scripts/prepare_chung_ngai_detail.py --without-lidar
+& 'C:\Program Files\Blender Foundation\Blender 5.1\blender.exe' --background --factory-startup --python-exit-code 1 --python projects/hk01_kam_tin/scripts/build_chung_ngai_review.py
+```
+
+Omit `--without-lidar` to collect and prepare the four CEDD terrain sheets.
+On success the scene builder uses a 1 m mesh sampled from the native
+0.5 m crop. The review scene and two renders are saved locally under
+`blender/` and `previews/chung_ngai_detail/`. The authoring sample still
+needs game materials, road geometry, collision and a KN5 export.
+
+[Attribution](ATTRIBUTION.md) · [In-game quality reference](REFERENCE_QUALITY.md)

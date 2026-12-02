@@ -13,7 +13,7 @@ from shapely.ops import unary_union
 from collect_build_data import ROOT
 
 
-def mosaic_orthophotos(raw, catalog, bounds, output):
+def mosaic_orthophotos(raw, catalog, bounds, output, prefix="full_loop"):
     """Copy native pixel windows from every intersecting sheet, with no resampling."""
     west, south, east, north = bounds
     cell = .25
@@ -68,7 +68,7 @@ def mosaic_orthophotos(raw, catalog, bounds, output):
     missing = int((~covered).sum())
     if missing:
         raise ValueError(f"Orthophoto mosaic has {missing} uncovered pixels")
-    path = output / "full_loop_orthophoto.jpg"
+    path = output / f"{prefix}_orthophoto.jpg"
     canvas.save(path, quality=95, subsampling=0, optimize=True)
     path.with_suffix(".jgw").write_text(
         f"{cell:.9f}\n0.000000000\n0.000000000\n{-cell:.9f}\n"

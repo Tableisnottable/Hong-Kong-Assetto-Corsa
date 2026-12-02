@@ -1,0 +1,348 @@
+{
+  "scope": "Chung Ngai Street detailed authoring inputs",
+  "bounds_epsg2326": [
+    836440,
+    818960,
+    836960,
+    819390
+  ],
+  "origin_epsg2326": [
+    836700,
+    819200
+  ],
+  "terrain": null,
+  "orthophoto": {
+    "dataset_id": "landsd_rcd_1701762716904_4826",
+    "sources": [
+      {
+        "sheet": "T11-NW-D",
+        "photograph_date": "11 Jan 2025",
+        "source_image": "source/chung_ngai_detail/extracted/tdop_T11-NW-D/TDOP_TIFF_11NWD/tdop11nwd20250009.tif",
+        "copied_window_pixels": [
+          10760,
+          6440,
+          12840,
+          8160
+        ],
+        "source_extent_epsg2326": [
+          833750.0,
+          818000.0,
+          837500.0,
+          821000.0
+        ]
+      }
+    ],
+    "crop_file": "gis/chung_ngai_detail/chung_ngai_orthophoto.jpg",
+    "world_file": "gis/chung_ngai_detail/chung_ngai_orthophoto.jgw",
+    "crs_file": "gis/chung_ngai_detail/chung_ngai_orthophoto.crs.txt",
+    "dimensions_pixels": [
+      2080,
+      1720
+    ],
+    "bounds_epsg2326": [
+      836440,
+      818960,
+      836960,
+      819390
+    ],
+    "ground_sample_distance_m": 0.25,
+    "uncovered_pixels": 0,
+    "pixel_centres_epsg2326_first": [
+      836440.125,
+      819389.875
+    ],
+    "alignment": "PASS",
+    "processing": "Native pixel-window mosaic; no resampling; JPEG quality 95"
+  },
+  "axis_check": {
+    "source_axis_order": "northing,easting,height",
+    "output_axis_order": "easting,northing",
+    "tile_boundary_samples": {
+      "northing_easting_matches": 359,
+      "easting_northing_matches": 0
+    },
+    "check": "PASS: GML positions cross-checked against official EPSG:2326 tile extents"
+  },
+  "ib1000": {
+    "StreetCentreLines": {
+      "file": "gis/chung_ngai_detail/iB1000_StreetCentreLines_chung_ngai_grid.json",
+      "envelope_features": 37,
+      "clipped_counts_by_code": {
+        "SER": 29,
+        "MAR": 5,
+        "TRA": 1,
+        "TUN": 2
+      },
+      "records_with_other_display_status": 0
+    },
+    "CartoTransLine": {
+      "file": "gis/chung_ngai_detail/iB1000_CartoTransLine_chung_ngai_grid.json",
+      "envelope_features": 151,
+      "clipped_counts_by_code": {
+        "RM": 120,
+        "RMU": 18,
+        "MTR": 10,
+        "TUR": 3
+      },
+      "records_with_other_display_status": 3
+    },
+    "SpotHeight": {
+      "file": "gis/chung_ngai_detail/iB1000_SpotHeight_chung_ngai_grid.json",
+      "envelope_features": 129,
+      "clipped_counts_by_code": {
+        "SHG": 100,
+        "SHE": 29
+      },
+      "records_with_other_display_status": 3
+    },
+    "UtilityPoint": {
+      "file": "gis/chung_ngai_detail/iB1000_UtilityPoint_chung_ngai_grid.json",
+      "envelope_features": 84,
+      "clipped_counts_by_code": {
+        "UNKNOWN": 84
+      },
+      "records_with_other_display_status": 0
+    },
+    "CartoPedLine": {
+      "file": "gis/chung_ngai_detail/iB1000_CartoPedLine_chung_ngai_grid.json",
+      "envelope_features": 708,
+      "clipped_counts_by_code": {
+        "UNKNOWN": 708
+      },
+      "records_with_other_display_status": 27
+    },
+    "UtilityLine": {
+      "file": "gis/chung_ngai_detail/iB1000_UtilityLine_chung_ngai_grid.json",
+      "envelope_features": 1,
+      "clipped_counts_by_code": {
+        "UNKNOWN": 1
+      },
+      "records_with_other_display_status": 0
+    }
+  },
+  "buildings": {
+    "file": "gis/chung_ngai_detail/LandsD_building_footprints_chung_ngai_grid.json",
+    "clipped_footprints": 89,
+    "known_base_top_heights": 84,
+    "height_review_required": 5
+  },
+  "files": [
+    {
+      "name": "tdop_T11-NW-D.zip",
+      "role": "tdop",
+      "source_url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=TDOP&sheetName=T11-NW-D&productFormat=TIFF",
+      "status": "PASS",
+      "action": "retained",
+      "first_action": "downloaded",
+      "bytes": 402757181,
+      "sha256": "049ecb0c9ca7b3fab93baf663f2a9e005513c3fd08cf678a3542446b96dfc632",
+      "archive": {
+        "crc": "PASS",
+        "entries": 3,
+        "uncompressed_bytes": 545216823,
+        "extensions": [
+          ".tfw",
+          ".tif"
+        ]
+      },
+      "file": "source/chung_ngai_detail/archives/tdop_T11-NW-D.zip"
+    },
+    {
+      "name": "ib1000_11-NW-25A.zip",
+      "role": "ib1000",
+      "source_url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=iB1000&sheetName=T11-NW-25A&productFormat=GML",
+      "status": "PASS",
+      "action": "retained",
+      "first_action": "downloaded",
+      "bytes": 8659270,
+      "sha256": "dfc81414a26c35f852e6bc6e043e1d83b631778c95010f9bcb27fbd4a1de60b9",
+      "archive": {
+        "crc": "PASS",
+        "entries": 115,
+        "uncompressed_bytes": 8637261,
+        "extensions": [
+          ".gml",
+          ".xml",
+          ".xsd"
+        ]
+      },
+      "file": "source/chung_ngai_detail/archives/ib1000_11-NW-25A.zip"
+    },
+    {
+      "name": "ib1000_11-NW-25B.zip",
+      "role": "ib1000",
+      "source_url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=iB1000&sheetName=T11-NW-25B&productFormat=GML",
+      "status": "PASS",
+      "action": "retained",
+      "first_action": "downloaded",
+      "bytes": 10165392,
+      "sha256": "6d21dcc2565d7b719e9ce167c474b41e1873b98489b3ae00afd3c7cbaf949786",
+      "archive": {
+        "crc": "PASS",
+        "entries": 110,
+        "uncompressed_bytes": 10144042,
+        "extensions": [
+          ".gml",
+          ".xml",
+          ".xsd"
+        ]
+      },
+      "file": "source/chung_ngai_detail/archives/ib1000_11-NW-25B.zip"
+    },
+    {
+      "name": "ib1000_11-NW-20C.zip",
+      "role": "ib1000",
+      "source_url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=iB1000&sheetName=T11-NW-20C&productFormat=GML",
+      "status": "PASS",
+      "action": "retained",
+      "first_action": "downloaded",
+      "bytes": 7568842,
+      "sha256": "a3b686564e54f1dd032b93e0c8691a2b8f62a6b54cc91adb044edbefd9853bfa",
+      "archive": {
+        "crc": "PASS",
+        "entries": 96,
+        "uncompressed_bytes": 7550553,
+        "extensions": [
+          ".gml",
+          ".xml",
+          ".xsd"
+        ]
+      },
+      "file": "source/chung_ngai_detail/archives/ib1000_11-NW-20C.zip"
+    },
+    {
+      "name": "ib1000_11-NW-20D.zip",
+      "role": "ib1000",
+      "source_url": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=iB1000&sheetName=T11-NW-20D&productFormat=GML",
+      "status": "PASS",
+      "action": "retained",
+      "first_action": "downloaded",
+      "bytes": 8782505,
+      "sha256": "3d9c6a1f19063f4106676a62747cedcb467a22476b7260b35a737bed3776f4b9",
+      "archive": {
+        "crc": "PASS",
+        "entries": 90,
+        "uncompressed_bytes": 8765135,
+        "extensions": [
+          ".gml",
+          ".xml",
+          ".xsd"
+        ]
+      },
+      "file": "source/chung_ngai_detail/archives/ib1000_11-NW-20D.zip"
+    },
+    {
+      "name": "nontextured_models_11-NW-20C.zip",
+      "role": "nontextured_models",
+      "source_url": "https://download.map.gov.hk/api/3d-zip/GLTF0/11-NW-20C.zip",
+      "status": "PASS",
+      "action": "retained",
+      "first_action": "downloaded",
+      "bytes": 47116309,
+      "sha256": "334918eb04a5fe626bdde93eca502a751788b72421c347757de23afec12fb814",
+      "archive": {
+        "crc": "PASS",
+        "entries": 769,
+        "uncompressed_bytes": 76839283,
+        "extensions": [
+          ".bin",
+          ".gltf",
+          ".jpg"
+        ]
+      },
+      "file": "source/chung_ngai_detail/archives/nontextured_models_11-NW-20C.zip"
+    },
+    {
+      "name": "nontextured_models_11-NW-20D.zip",
+      "role": "nontextured_models",
+      "source_url": "https://download.map.gov.hk/api/3d-zip/GLTF0/11-NW-20D.zip",
+      "status": "PASS",
+      "action": "retained",
+      "first_action": "downloaded",
+      "bytes": 41716006,
+      "sha256": "2a9394a9382ba3e3df4a7112e2771793df14ca1f071bc72773821c00a8eb64b2",
+      "archive": {
+        "crc": "PASS",
+        "entries": 1093,
+        "uncompressed_bytes": 60156988,
+        "extensions": [
+          ".bin",
+          ".gltf",
+          ".jpg"
+        ]
+      },
+      "file": "source/chung_ngai_detail/archives/nontextured_models_11-NW-20D.zip"
+    },
+    {
+      "name": "nontextured_models_11-NW-25A.zip",
+      "role": "nontextured_models",
+      "source_url": "https://download.map.gov.hk/api/3d-zip/GLTF0/11-NW-25A.zip",
+      "status": "PASS",
+      "action": "retained",
+      "first_action": "downloaded",
+      "bytes": 51048431,
+      "sha256": "7196468bd330e749e6e477e52382b1e61ff895aec37f7d190e0055bfbdbf6969",
+      "archive": {
+        "crc": "PASS",
+        "entries": 442,
+        "uncompressed_bytes": 103544691,
+        "extensions": [
+          ".bin",
+          ".gltf",
+          ".jpg"
+        ]
+      },
+      "file": "source/chung_ngai_detail/archives/nontextured_models_11-NW-25A.zip"
+    },
+    {
+      "name": "nontextured_models_11-NW-25B.zip",
+      "role": "nontextured_models",
+      "source_url": "https://download.map.gov.hk/api/3d-zip/GLTF0/11-NW-25B.zip",
+      "status": "PASS",
+      "action": "retained",
+      "first_action": "downloaded",
+      "bytes": 44080435,
+      "sha256": "7bfda77a041a5f71fc1865705f38944b336c52144935b5c0bbec998239dd1bfa",
+      "archive": {
+        "crc": "PASS",
+        "entries": 1567,
+        "uncompressed_bytes": 78584664,
+        "extensions": [
+          ".bin",
+          ".gltf",
+          ".jpg"
+        ]
+      },
+      "file": "source/chung_ngai_detail/archives/nontextured_models_11-NW-25B.zip"
+    },
+    {
+      "name": "ib1000_GML_resources.zip",
+      "role": "dictionary",
+      "source_url": "https://open.hkmapservice.gov.hk/OpenData/opendata_static/resources/resources_iB1000_GML.zip",
+      "status": "PASS",
+      "action": "retained",
+      "first_action": "copied_existing_source",
+      "bytes": 19857832,
+      "sha256": "546322e146bcbf24fc6fe849f82a4275fea954beb87eb1a2938bddbddfa82658",
+      "archive": {
+        "crc": "PASS",
+        "entries": 9,
+        "uncompressed_bytes": 38911771,
+        "extensions": [
+          ".db",
+          ".html",
+          ".pdf",
+          ".ttf",
+          ".txt",
+          ".xml"
+        ]
+      },
+      "file": "source/chung_ngai_detail/references/ib1000_GML_resources.zip"
+    }
+  ],
+  "clean_building_candidates": {
+    "candidate_models": 79,
+    "matched_georeferences": 79,
+    "triangles": 141373
+  }
+}
