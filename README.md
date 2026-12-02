@@ -24,10 +24,11 @@ visual benchmark. [Kam Tin pilot road](projects/hk01_kam_tin/PILOT_ROAD.md)
 | --- | --- | --- |
 | Regional tracks / 區域地圖 | 55 local solo Practice tracks with road surfaces, terrain and simplified buildings | [Build and test](projects/hk01_kam_tin/REGIONAL_TRACKS.md) |
 | Region picker / 地圖選區 | Select a 6 × 6 km area and prepare its terrain, road lines and building footprints | [Open the region picker](#region-picker--地圖選區) |
-| Hong Kong road vehicles / 香港道路車輛 | Four local right-hand-drive test builds and a 101-entry vehicle catalogue | [Road vehicle builds](#hong-kong-road-vehicles--香港道路車輛) |
+| Hong Kong road vehicles / 香港道路車輛 | Six local builds, a seven-vehicle test grid and a 101-entry catalogue | [Road vehicle builds](#hong-kong-road-vehicles--香港道路車輛) |
 | KMB buses / 九巴 | Six converted buses with OMSI-derived physics, selectable route displays and CSP Traffic Planner models | [Bus guide](docs/kmb_bus_test.md) · [Route display instructions](projects/kmb_bus_tools/README.md#set-a-route-display) |
 | Kam Tin / 錦田 | Provisional 3.445 km loop on the development PC and a checkpoint 1–2 road review in Blender | [Project README](projects/hk01_kam_tin/README.md) · [Pilot road](projects/hk01_kam_tin/PILOT_ROAD.md) · [Testing](projects/hk01_kam_tin/TESTING.md) |
 | Required map quality / 地圖品質目標 | Route Twisk reference standard and outstanding road, junction and scenery work | [Quality requirements](projects/hk01_kam_tin/REFERENCE_QUALITY.md) |
+| Chung Ngai Street / 忠義街 | Detailed urban scenery sample with official building models, terrain and aerial reference | [Street-level production](projects/hk01_kam_tin/STREET_DETAIL.md) |
 | Map source data / 地圖來源資料 | Whole-Hong-Kong master and regional inputs; detailed Kam Tin full-loop terrain, maps, imagery and buildings | [Full-HK master](projects/hk01_kam_tin/FULL_HONG_KONG.md) · [Data locations](projects/hk01_kam_tin/MAP_DATA.md) |
 | Earlier road-test tools / 早期考場工具 | Tin Kwong Road blockout and multi-centre experiments | Historical development notes below; [production plan](docs/map-production-plan.md) |
 
@@ -57,8 +58,8 @@ data and game assets stay local.
 
 ## Hong Kong road vehicles / 香港道路車輛
 
-The development installation has four right-hand-drive test builds made
-from local HK51 models. The test calibrations use estimated torque curves,
+The development installation has six right-hand-drive test builds made
+from local vehicle models. The test calibrations use estimated torque curves,
 gear ratios and mass. The builds retain the donor chassis geometry and
 audio. File checks passed. Driving, sound, mirrors and instrument rendering
 await an in-game test.
@@ -69,10 +70,12 @@ await an in-game test.
 | HK Road \| Toyota HiAce H200 3.0 D-4D | `hk_road_toyota_hiace` | 134 bhp, four-speed automatic. Delivery van skins |
 | HK Road \| Tesla Model 3 RWD | `hk_road_tesla_model3` | 279 bhp, single-speed RWD. Simplified motor model |
 | HK Road \| Toyota Coaster 4.0 Diesel Green Minibus | `hk_road_toyota_coaster` | 147 bhp, four-speed automatic. Corrected cockpit position and mirror bindings. Speedometer binding retained |
+| HK Road \| Toyota Aqua S 1.5 Hybrid | `hk_road_toyota_aqua` | 98 bhp combined. Simplified single-ratio hybrid model, digital speed in km/h |
+| HK Road \| Toyota HiAce H200 Hong Kong Police | `hk_road_toyota_hiace_popo` | 134 bhp, police body and livery with the HiAce diesel calibration |
 
 Select the car in **Practice** and enable **Automatic gearbox** under
-assists for automatic shifts. With AC closed and the corresponding HK51
-donors already installed, rebuild with Python 3.11 or later, NumPy and
+assists for automatic shifts. With AC closed and the corresponding
+local donor mods installed, rebuild with Python 3.11 or later, NumPy and
 Pillow. Run these commands from the repository root.
 
 ```powershell
@@ -80,9 +83,19 @@ python tools/build_hk_crown_comfort.py --install
 python tools/build_hk_road_cars.py --install
 ```
 
-The second command accepts `hiace`, `model3` or `coaster` to build one
-vehicle. Omit `--install` to stage the builds under `outputs/HK_ROAD_CARS`.
-The generated cars and third-party assets stay local.
+The second command accepts `hiace`, `model3`, `coaster`, `aqua` and
+`hiace_police`. For example, run `python tools/build_hk_road_cars.py aqua
+hiace_police --install` to add the latest two builds. Omit `--install` to
+stage the builds under `outputs/HK_ROAD_CARS`. The generated cars and
+third-party assets stay local.
+
+Run `python tools/prepare_hk_road_grid.py --install` to verify the local
+files and install the **Hong Kong - Everyday Vehicles** Race Grid preset.
+It includes the six builds and the separately installed
+**Mazda 3 Fastback 20S** (`bsk_mazda3_fastback`), which uses its original
+packed physics. Select the preset under **Drive > Single > Race** on a
+layout with an AI line and enough space for the Coaster, such as the
+original Route Twisk HK51 layout. In-game AI behavior awaits testing.
 
 The [101-entry vehicle catalogue](docs/traffic_vehicle_list.md) is the
 backlog for roughly 100 Hong Kong street vehicles across private cars,

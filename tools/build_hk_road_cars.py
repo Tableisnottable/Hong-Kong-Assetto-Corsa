@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import file_digest
 import json
 import math
@@ -35,6 +35,12 @@ class Profile:
     coast_nm: int
     driver_eyes: str = ""
     mirrors: tuple[str, ...] = ()
+    donor_id: str = ""
+    main_model: str = ""
+
+    @property
+    def donor(self):
+        return self.donor_id or f"hk51_traffic_{self.model}"
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,7 +66,16 @@ PROFILES = {
         mirrors=("Toyota_Coaster_front_mirror_glass2.002", "Toyota_Coaster__rearview_mirror_glass",
                  "Toyota_Coaster_front_mirror_glass2.003"),
     ),
+    "aqua": Profile(
+        "toyota_aqua", "Toyota Aqua S 1.5 Hybrid", 2011, 1080, "FWD",
+        (1.0,), 1.7, 3.32, 850, 5400, (5250, 950),
+        ((0, 0), (850, 96), (1200, 140), (2000, 175), (2800, 181), (3500, 179),
+         (4300, 163), (4800, 146), (5200, 123), (5400, 108)), .88, 50,
+        donor_id="toyota_aqua_s", main_model="aqua.kn5",
+    ),
 }
+PROFILES["hiace_police"] = replace(PROFILES["hiace"], model="toyota_hiace_popo", kerb_kg=2000,
+                                  name="Toyota HiAce H200 Hong Kong Police")
 
 
 def configure_powertrain(data, profile):
@@ -154,8 +169,27 @@ def configure_car(car, profile, donor_id, car_id):
             analog.remove_section("RPM_INDICATOR")
         save(analog, analog_path)
 
+    if profile.model == "toyota_aqua":
+        tyres_path = data / "tyres.ini"
+        tyres = ini(tyres_path)
+        for section in tyres.sections():
+            if section.startswith("__CM_"):
+                tyres.remove_section(section)
+        save(tyres, tyres_path)
+        instruments_path = data / "digital_instruments.ini"
+        instruments = ini(instruments_path)
+        for section in instruments.sections():
+            if instruments[section].get("TYPE") == "SPEED":
+                instruments[section]["UNITS"] = "KMH"
+        save(instruments, instruments_path)
+
     lods = data / "lods.ini"
-    lods.write_text(lods.read_text(encoding="utf-8-sig").replace(donor_id, car_id), encoding="utf-8")
+    lod_config = ini(lods)
+    for section in lod_config.sections():
+        if section.startswith("LOD_"):
+            filename = lod_config[section]["FILE"]
+            lod_config[section]["FILE"] = f"{car_id}.kn5" if section == "LOD_0" else filename.replace(donor_id, car_id, 1)
+    save(lod_config, lods)
     guids = car / "sfx/GUIDs.txt"
     guids.write_text(guids.read_text(encoding="utf-8-sig").replace(f"/cars/{donor_id}/", f"/cars/{car_id}/"),
                      encoding="utf-8")
@@ -229,14 +263,14 @@ def verify(car, car_id, profile):
     radius = ini(data / "tyres.ini").getfloat("REAR", "RADIUS")
     with main_path.open("rb") as file:
         digest = file_digest(file, "sha256").hexdigest()
-    return dict(car=car_id, donor=f"hk51_traffic_{profile.model}", gears=ratios,
+    return dict(car=car_id, donor=profile.donor, gears=ratios,
                 model_wheelbase_m=round(model_wheelbase, 3),
                 first_gear_limit_kmh=round(profile.limit * math.tau * radius * .06 / (profile.final_drive * ratios[0]), 1),
                 model_sha256=digest, size_bytes=sum(p.stat().st_size for p in car.rglob("*") if p.is_file()))
 
 
 def build(profile, ac, output, install):
-    donor_id = f"hk51_traffic_{profile.model}"
+    donor_id = profile.donor
     car_id = f"hk_road_{profile.model}"
     cars = ac / "content/cars"
     target = (cars if install else output) / car_id
@@ -244,9 +278,15 @@ def build(profile, ac, output, install):
         raise FileExistsError(f"Build already exists: {target}")
     if install:
         ensure_closed()
+    ignored = ["data.acd", "*.bak", "*-backup.ini"]
+    if profile.model == "toyota_aqua":
+        # This single-speed approximation uses combined system power in power.lut.
+        ignored.extend(("ers.ini", "ctrl_ers_*.ini", "kers_*.lut"))
     with tempfile.TemporaryDirectory(prefix=f"{car_id}_", dir=target.parent) as work:
         car = Path(work) / car_id
-        shutil.copytree(cars / donor_id, car, ignore=shutil.ignore_patterns("data.acd", "*.bak", "*-backup.ini"))
+        shutil.copytree(cars / donor_id, car, ignore=shutil.ignore_patterns(*ignored))
+        main_file = car / (profile.main_model or f"{donor_id}.kn5")
+        main_file.rename(car / f"{car_id}.kn5")
         for file in (*car.glob(f"{donor_id}*.kn5"), car / "sfx" / f"{donor_id}.bank"):
             file.rename(file.with_name(file.name.replace(donor_id, car_id, 1)))
         configure_car(car, profile, donor_id, car_id)
