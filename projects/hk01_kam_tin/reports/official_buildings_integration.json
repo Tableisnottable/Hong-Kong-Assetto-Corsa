@@ -1,10 +1,10 @@
 {
   "track": "hk_full_hong_kong",
-  "version": "0.2-single-map-official-buildings",
+  "version": "0.3-single-map-photographed-surfaces-official-buildings",
   "region_count": 55,
   "road_line_km_rounded_from_region_metadata": 4648.9,
   "triangles": 17318413,
-  "model_bytes": 1738456958,
+  "model_bytes": 2049753566,
   "origin_epsg2326": [
     828000.0,
     822000.0
@@ -18,6 +18,22 @@
   "spawn_region": "hk_full_e834_n816",
   "runtime_test": "pending player test",
   "offline_checks_passed": true,
+  "surface_textures": {
+    "asphalt": {
+      "texture": "hk_asphalt.dds",
+      "source": "Poly Haven asphalt_02",
+      "physical_repeat_m": 3,
+      "mipmapped_bc1": true
+    },
+    "ground": {
+      "texture": "hk_ground.dds",
+      "source": "Poly Haven aerial_grass_rock",
+      "physical_repeat_m": 15,
+      "mipmapped_bc1": true
+    },
+    "region_count": 55,
+    "visual_changes_only": true
+  },
   "official_buildings": {
     "source_models": 5382,
     "official_buildings": 3990,
@@ -26,21 +42,27 @@
     "skip_reasons": {
       "partial_osm_building_overlap": 1192,
       "road_alignment_needs_review": 200
-    }
+    },
+    "textured_buildings": 26
   },
   "installed_files_verified": 70,
-  "physical_and_control_payloads_compared": 5785,
-  "physics_and_controls_match_previous_build": true,
-  "official_regions": [
+  "physical_meshes_compared": 5778,
+  "active_control_nodes_compared": 7,
+  "asphalt_meshes_with_uv_repeat_checked": 1999,
+  "regional_payloads_match_untextured_build_except_asphalt_uvs": true,
+  "textured_variant_rejections": {},
+  "official_area_summaries": [
     {
       "region": "hk_full_e834_n816",
       "official_buildings": 612,
+      "textured_buildings": 0,
       "osm_footprints_replaced": 533,
       "official_triangles": 466142
     },
     {
       "region": "hk_full_e822_n828",
       "official_buildings": 3378,
+      "textured_buildings": 26,
       "osm_footprints_replaced": 990,
       "official_triangles": 502938
     }

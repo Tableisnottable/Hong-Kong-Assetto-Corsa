@@ -21,6 +21,7 @@ from verify_track import scan
 OUTPUT = ROOT / "gis/official_buildings"
 DEFAULT_SOURCES = (ROOT / "source/chung_ngai_detail/extracted",
                    ROOT / "source/map_build_full_loop/extracted")
+TEXTURED_REVIEW = ROOT / "gis/building_review/prepared.json"
 
 
 def read(path):
@@ -120,6 +121,19 @@ def select_replacements(candidates, records, road):
     return accepted, skipped, replaced
 
 
+def textured_attributes(part):
+    """Convert review coordinates and UVs to static KN5 triangle vertices."""
+    local = part["vertices"][part["faces"]] + IMPORT_ORIGIN - np.r_[ORIGIN, 0.]
+    xyz = local[:, :, [0, 2, 1]] * [1, 1, -1]
+    normals = np.cross(xyz[:, 1] - xyz[:, 0], xyz[:, 2] - xyz[:, 0])
+    lengths = np.linalg.norm(normals, axis=1)
+    keep = lengths > 1e-8
+    uv = part["uv"][part["faces"][keep]].copy()
+    uv[:, :, 1] = 1. - uv[:, :, 1]
+    return np.concatenate((xyz[keep], np.repeat((normals[keep] / lengths[keep, None])[:, None], 3, axis=1),
+                           uv), axis=2).reshape(-1, 8).astype("<f4")
+
+
 def build(folders, regions, output):
     output.mkdir()
     grouped, skipped, source_count = source_buildings(folders, regions)
@@ -132,6 +146,37 @@ def build(folders, regions, output):
                             ("GOV_BUILDINGS", (grey, grey, grey))):
         Image.new("RGB", (4, 4), color).save(textures[material])
     results, provenance = [], []
+    textured_candidates = []
+    textured_rejections = Counter()
+    if TEXTURED_REVIEW.is_file():
+        for record in read(TEXTURED_REVIEW)["models"]:
+            if (record["variant"] != "textured_reference" or record["flags"]
+                    or record["footprint_hull_iou"] < .60):
+                continue
+            path = ROOT / record["source_file"]
+            if not path.is_file():
+                textured_rejections["source_not_cached"] += 1
+                continue
+            gltf_hash = digest(path)
+            if gltf_hash != record["source_gltf_sha256"]:
+                textured_rejections["source_changed_since_review"] += 1
+                continue
+            parts = list(model_primitives(path))
+            if not parts or any(part["image"] is None or not part["image"].is_file()
+                                or part["uv"] is None or not np.isfinite(part["uv"]).all()
+                                or not np.isfinite(part["vertices"]).all() for part in parts):
+                textured_rejections["missing_or_invalid_material_data"] += 1
+                continue
+            vertices = np.concatenate([part["vertices"] + IMPORT_ORIGIN for part in parts])
+            buffers = [local_resource(path.parent, b["uri"]) for b in read(path)["buffers"]]
+            textured_candidates.append({"id": record["model_id"], "georef_no": record["georef_no"],
+                                        "path": path, "parts": parts,
+                                        "footprint": MultiPoint(vertices[:, :2]).convex_hull,
+                                        "source_hashes": {path.name: gltf_hash} | {p.name: digest(p) for p in buffers},
+                                        "native_base_m": float(vertices[:, 2].min()),
+                                        "native_top_m": float(vertices[:, 2].max()),
+                                        "footprint_hull_iou": record["footprint_hull_iou"],
+                                        "building_object_id": record["building_object_id"]})
     for row in regions:
         candidates = grouped.get(row["id"], [])
         if not candidates:
@@ -144,6 +189,21 @@ def build(folders, regions, output):
         skipped.extend(rejected)
         if not accepted:
             continue
+        textured = []
+        accepted_georefs = {candidate["id"][1:11] for candidate in accepted if candidate["id"].startswith("B")}
+        textured_georefs = set()
+        extent = box(*row["bounds"])
+        for candidate in textured_candidates:
+            georef = candidate["georef_no"]
+            if georef not in accepted_georefs or georef in textured_georefs:
+                continue
+            footprint = candidate["footprint"]
+            if not extent.covers(footprint) or footprint.intersection(road).area > max(2., footprint.area * .05):
+                textured_rejections["road_or_region_alignment_needs_review"] += 1
+                continue
+            textured.append(candidate)
+            textured_georefs.add(georef)
+        accepted = [candidate for candidate in accepted if candidate["id"][1:11] not in textured_georefs]
         fallback = [record for i, record in enumerate(records) if i not in replaced]
         batches, count = building_meshes(fallback, row["origin"], road, terrain, box(*row["bounds"]))
         meshes = [as_mesh(f"FALLBACK_{row['id']}_{i}_{j}", np.concatenate(pieces), ORIGIN,
@@ -161,28 +221,68 @@ def build(folders, regions, output):
                            "GOV_BUILDINGS", facing_up=False)
             meshes.append((*mesh[:4], True, True, 8000.))
             official_triangles += len(mesh[2])
+        textured_groups = defaultdict(list)
+        for candidate in textured:
+            texture_hashes = set()
+            for part in candidate["parts"]:
+                image = part["image"]
+                key = digest(image)
+                texture_hashes.add(key)
+                texture_path = textures.get("FACADE_" + key[:16])
+                if texture_path is None:
+                    texture_path = output / ("facade_" + key[:16] + ".jpg")
+                    with Image.open(image) as source:
+                        prepared_texture = source.convert("RGB")
+                        prepared_texture.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
+                        prepared_texture.save(texture_path, quality=92, optimize=True)
+                    textures["FACADE_" + key[:16]] = texture_path
+                textured_groups[key].append(textured_attributes(part))
+            provenance.append({"id": candidate["id"], "georef_no": candidate["georef_no"],
+                               "building_object_id": candidate["building_object_id"],
+                               "source": candidate["path"].relative_to(ROOT).as_posix(),
+                               "source_hashes": candidate["source_hashes"], "region": row["id"],
+                               "native_base_m": candidate["native_base_m"],
+                               "native_top_m": candidate["native_top_m"],
+                               "footprint_hull_iou": candidate["footprint_hull_iou"],
+                               "texture_sha256": sorted(texture_hashes),
+                               "material_role": "official textured facade and roof"})
+        for key, triangles in textured_groups.items():
+            attribute = np.concatenate(triangles)
+            faces = np.arange(len(attribute), dtype=np.int32).reshape(-1, 3)
+            material_name = "FACADE_" + key[:16]
+            meshes.append(("GOV_FACADE_" + row["id"] + "_" + key[:16], attribute,
+                           faces, material_name, True, True, 8000.))
+            official_triangles += len(faces)
         path = output / f"official_{row['id']}.kn5"
+        settings = {name: {"ambient": .4, "diffuse": .85, "specular": .02}
+                    for name in textures if name.startswith("FACADE_")}
         export_arrays(path, meshes, [(name, p.name) for name, p in textures.items()],
-                      [(p.name, p) for p in textures.values()], [], root_name=f"OFFICIAL_{row['id']}")
+                      [(p.name, p) for p in textures.values()], [], material_settings=settings,
+                      root_name=f"OFFICIAL_{row['id']}")
         checks = scan(path, require_spawns=False)
         if not checks["passed"] or checks["physical_mesh_hashes"] or checks["logical_nodes"].keys() != {f"OFFICIAL_{row['id']}"}:
             raise ValueError(f"Invalid scenery replacement {path.name}: {checks['errors']}")
         results.append({"region": row["id"], "file": path.name,
                         "sha256": checks["kn5_sha256"], "source_kn5_sha256": digest(row["model"]),
-                        "official_buildings": len(accepted), "osm_footprints_replaced": len(replaced),
+                        "official_buildings": len(accepted) + len(textured),
+                        "textured_buildings": len(textured), "osm_footprints_replaced": len(replaced),
                         "remaining_fallback_buildings": count, "official_triangles": official_triangles,
                         "triangles": checks["triangles"], "mesh_nodes": checks["mesh_nodes"],
                         "bytes": checks["file_bytes"]})
-        print(f"Verified {row['id']}: {len(accepted)} official buildings, {len(replaced)} OSM replacements", flush=True)
+        print(f"Verified {row['id']}: {len(accepted) + len(textured)} official buildings "
+              f"({len(textured)} textured), {len(replaced)} OSM replacements", flush=True)
     if not results:
         raise ValueError("No official buildings passed source/alignment checks")
     prepared = {"origin_epsg2326": ORIGIN.tolist(), "source_models": source_count,
-                "official_buildings": len(provenance), "osm_footprints_replaced": sum(r["osm_footprints_replaced"] for r in results),
+                "official_buildings": sum(r["official_buildings"] for r in results),
+                "textured_buildings": sum(r["textured_buildings"] for r in results),
+                "osm_footprints_replaced": sum(r["osm_footprints_replaced"] for r in results),
                 "official_triangles": sum(r["official_triangles"] for r in results),
                 "models": results, "buildings": provenance, "skipped": skipped,
                 "skip_reasons": dict(Counter(row["reason"] for row in skipped)),
-                "material": "Native uniform linear 0.8 grey converted to an sRGB diffuse texture",
-                "source": "Lands Department non-textured 3D Visualisation Map BUILDING models",
+                "textured_variant_rejections": dict(textured_rejections),
+                "material": "Native source-grey diffuse and reviewed facade and roof atlases",
+                "source": "Lands Department 3D Visualisation Map BUILDING models",
                 "runtime_test": "pending player test"}
     save(output / "prepared.json", prepared)
     save(output / "hk_full_manifest.json", {"track": "official_buildings", "files": {

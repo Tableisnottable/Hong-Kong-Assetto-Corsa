@@ -7,13 +7,23 @@ import numpy as np
 from PIL import Image
 from shapely.geometry import box, mapping
 
-from build_official_buildings import select_replacements
+from build_official_buildings import IMPORT_ORIGIN, select_replacements, textured_attributes
 from kn5_test_writer import export_arrays
 from package_hong_kong_map import ORIGIN, transform_region
 from verify_track import scan
 
 
 class OfficialBuildingTests(unittest.TestCase):
+    def test_textured_triangle_uses_full_map_metres_and_kn5_uvs(self):
+        vertices = np.array([[100, 200, 3], [100, 202, 3], [103, 200, 3]])
+        part = {"vertices": vertices + np.r_[ORIGIN, 0.] - IMPORT_ORIGIN,
+                "faces": np.array([[0, 2, 1]]),
+                "uv": np.array([[0, .75], [1, .25], [0, .25]])}
+        result = textured_attributes(part)
+        np.testing.assert_array_equal(result[:, :3], [[100, 3, -200], [103, 3, -200], [100, 3, -202]])
+        np.testing.assert_array_equal(result[:, 3:6], np.tile([0, 1, 0], (3, 1)))
+        np.testing.assert_array_equal(result[:, 6:], [[0, .25], [0, .75], [1, .75]])
+
     def test_complete_overlap_replaces_whole_osm_building(self):
         candidate = {"id": "native", "footprint": box(0, 0, 10, 10)}
         records = [{"geometry": mapping(box(1, 1, 9, 9))}]

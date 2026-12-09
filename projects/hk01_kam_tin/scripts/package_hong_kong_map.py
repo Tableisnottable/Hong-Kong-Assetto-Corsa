@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from collect_build_data import ROOT, digest
+from prepare_route_scenery import dds_mips
 from research_quality_sources import save
 from verify_track import scan, support
 
@@ -23,8 +24,9 @@ from kn5_tools import Kn5
 TRACK = "hk_full_hong_kong"
 OUTPUT = ROOT / "release_hong_kong_map/content/tracks" / TRACK
 ORIGIN = np.array([828000., 822000.])
+FINISH_LIBRARY = ROOT / "source/finish_library"
 CONTROL_PREFIXES = ("AC_PIT_", "AC_START_", "AC_HOTLAP_START_", "AC_TIME_")
-VERSION = "0.2-single-map"
+VERSION = "0.3-single-map"
 
 
 def verify_manifest(folder):
@@ -59,8 +61,51 @@ def regional_inputs(source):
     return rows
 
 
-def transform_region(row, destination, primary, replace_buildings=False):
+def surface_texture_updates():
+    """Build compact mipmapped asphalt and terrain textures for the full map."""
+    updates = {}
+    sources = (("asphalt_02/asphalt_02_diff_2k.jpg", "hk_asphalt.dds", None),
+               ("aerial_grass_rock/aerial_grass_rock_diff_2k.jpg", "hk_ground.dds", (.58, .82, .63)))
+    with TemporaryDirectory(prefix="hk_surface_textures_") as temporary:
+        for source_name, texture_name, tint in sources:
+            path = FINISH_LIBRARY / source_name
+            if not path.is_file():
+                raise ValueError(f"Missing {path}. Run scripts/fetch_finish_assets.py first.")
+            with Image.open(path) as source:
+                image = source.convert("RGB")
+            if tint is not None:
+                image = Image.fromarray((np.asarray(image) * tint).astype(np.uint8))
+            output = Path(temporary) / texture_name
+            dds_mips(image, output)
+            updates[texture_name] = output.read_bytes()
+    return updates
+
+
+def apply_surface_textures(model, updates):
+    """Use the photographed 3 m road and 15 m ground atlases without moving geometry."""
+    replacements = {"hk_asphalt.png": "hk_asphalt.dds", "hk_ground.png": "hk_ground.dds"}
+    road_materials = set()
+    matched = set()
+    for material_id, material in enumerate(model.materials):
+        for mapping in material["maps"]:
+            if mapping["texture"] in replacements:
+                old = mapping["texture"]
+                matched.add(old)
+                mapping["texture"] = replacements[old]
+                if old == "hk_asphalt.png":
+                    road_materials.add(material_id)
+    if matched != replacements.keys():
+        raise ValueError("Regional model needs both asphalt and ground material bindings")
+    for _, node in model.root.walk():
+        if node.kind == 2 and node.material_id in road_materials:
+            node.vertices[:, 6:8] *= 2.
+    model.rebuild_prefix(updates)
+
+
+def transform_region(row, destination, primary, replace_buildings=False, texture_updates=None):
     model = Kn5(row["model"])
+    if texture_updates:
+        apply_surface_textures(model, texture_updates)
     replaced_nodes = 0
     if replace_buildings:
         if any(node.name.startswith("BLDG_") and parent != model.root.name
@@ -213,16 +258,18 @@ def official_inputs(folder, rows):
     return prepared
 
 
-def build(rows, output, official_folder=None):
+def build(rows, output, official_folder=None, photographed_surfaces=False):
     official = official_inputs(official_folder, rows)
     replacements = {row["region"]: row for row in official["models"]} if official else {}
     output.mkdir()
     (output / "data").mkdir()
     (output / "ui").mkdir()
     results = []
+    texture_updates = surface_texture_updates() if photographed_surfaces else None
     for index, row in enumerate(rows):
         result = transform_region(row, output / (row["id"] + ".kn5"), primary=index == 0,
-                                  replace_buildings=row["id"] in replacements)
+                                  replace_buildings=row["id"] in replacements,
+                                  texture_updates=texture_updates)
         results.append(result)
         print(f"Verified {index+1}/{len(rows)}: {row['id']}", flush=True)
     regional_results = results.copy()
@@ -246,27 +293,42 @@ def build(rows, output, official_folder=None):
     bounds = draw_map(rows, output, spawn)
     km = sum(float(json.loads((row["folder"] / "ui/ui_track.json").read_text(encoding="utf-8"))
                    ["length"].split()[0]) for row in rows)
+    version = VERSION + ("-photographed-surfaces" if photographed_surfaces else "")
+    if official:
+        version += "-official-buildings"
     save(output / "ui/ui_track.json", {
         "name": "Hong Kong 1:1 - Full Territory", "country": "Hong Kong", "city": "Hong Kong",
         "run": "Free roam", "tags": ["Hong Kong", "freeroam", "practice"], "pitboxes": "1",
         "length": f"{km:.0f} km mapped road lines", "width": "Variable",
-        "author": "HK 1:1 Project", "version": VERSION + ("-official-buildings" if official else ""),
+        "author": "HK 1:1 Project", "version": version,
         "description": f"Single Practice map with {len(rows)} regional models in shared metre coordinates. "
         "Start in Kowloon. OSM roads and simplified buildings on Lands Department terrain. "
-        + (f"Includes {official['official_buildings']} native LandsD building models in selected areas. " if official else "") +
+        + ("Photographed asphalt and ground textures. " if photographed_surfaces else "") +
+        (f"Includes {official['official_buildings']} native LandsD building models in selected areas, "
+         f"{official.get('textured_buildings', 0)} with source façades. " if official else "") +
         "Bridge decks, tunnels, detailed scenery and complete route connectivity require further authoring.",
     })
-    report = {"track": TRACK, "version": VERSION, "region_count": len(rows),
+    report = {"track": TRACK, "version": version, "region_count": len(rows),
               "road_line_km_rounded_from_region_metadata": round(km, 1),
               "triangles": sum(row["triangles"] for row in results),
               "model_bytes": sum(row["bytes"] for row in results),
               "origin_epsg2326": ORIGIN.tolist(), "bounds_epsg2326": bounds,
               "spawn_region": rows[0]["id"], "models": results,
               "runtime_test": "pending player test", "offline_checks_passed": True}
+    if photographed_surfaces:
+        report["surface_textures"] = {
+                  "asphalt": {"texture": "hk_asphalt.dds", "source": "Poly Haven asphalt_02",
+                              "physical_repeat_m": 3, "mipmapped_bc1": True},
+                  "ground": {"texture": "hk_ground.dds", "source": "Poly Haven aerial_grass_rock",
+                             "physical_repeat_m": 15, "mipmapped_bc1": True},
+                  "region_count": len(rows),
+                  "visual_changes_only": True,
+        }
     if official:
         report["official_buildings"] = {key: official[key] for key in
-            ("source_models", "official_buildings", "osm_footprints_replaced", "official_triangles", "skip_reasons")}
-        report["version"] += "-official-buildings"
+            ("source_models", "official_buildings",
+             "osm_footprints_replaced", "official_triangles", "skip_reasons")}
+        report["official_buildings"]["textured_buildings"] = official.get("textured_buildings", 0)
     save(output / "build_report.json", report)
     (output / "TESTING.txt").write_text(
         "HONG KONG 1:1 - FULL TERRITORY\n\n"
@@ -316,6 +378,8 @@ def main():
     parser.add_argument("--install-root", type=Path, help="Assetto Corsa root to install into")
     parser.add_argument("--official-buildings", type=Path,
                         help="Prepared building folder from build_official_buildings.py")
+    parser.add_argument("--photographed-surfaces", action="store_true",
+                        help="Use the downloaded Poly Haven asphalt and ground textures")
     args = parser.parse_args()
     if args.install_root:
         if not (args.install_root / "acs.exe").is_file() or not (args.install_root / "content/tracks").is_dir():
@@ -330,7 +394,7 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".hong_kong_") as temporary:
         staged = Path(temporary) / TRACK
-        summary = build(rows, staged, args.official_buildings)
+        summary = build(rows, staged, args.official_buildings, args.photographed_surfaces)
         publish(staged, args.output)
     if args.install_root:
         publish(args.output, args.install_root / "content/tracks" / TRACK)

@@ -9,7 +9,7 @@ and 31 route records for future authoring.
 
 1. Prepare the source data and build the regional models, then assemble them
    into the combined track. GitHub contains the source and instructions.
-   The generated game models total about 1.6 GB and are built locally.
+   The generated game models total about 2.0 GB and are built locally.
    [Build instructions](projects/hk01_kam_tin/REGIONAL_TRACKS.md#build-locally)
 2. Install the `hk_full_hong_kong` folder under Assetto Corsa's
    `content/tracks` folder. Keep its `models.ini`, KN5 files, `data` and
@@ -18,22 +18,26 @@ and 31 route records for future authoring.
    **Hong Kong 1:1 - Full Territory**. Use one car and start from the pits
    in Kowloon.
 
-This version uses simplified buildings and terrain. Bridges, tunnels, some
-road connections, detailed street scenery and verified driving-test routes
-still need authoring. The build checks the models and starting position
-offline. In-game loading, driving and performance await testing.
+The 55 regional road and ground models use photographed, mipmapped asphalt
+and terrain textures at their source physical scales. Bridges, tunnels, some
+road connections, detailed roadside scenery and verified driving-test routes
+still need authoring. Offline model checks pass. In-game appearance, driving
+and performance await testing.
 
 An optional Lands Department building pass replaces matching blockout
 buildings with complete official 3D geometry in areas covered by the local
 source downloads. It retains native building elevations and records source
-hashes and alignment exceptions. These models supply building shapes with
-plain source-grey materials. Street-level façade materials, ground seams
-and roadside details need further authoring.
+hashes and alignment exceptions. A reviewed selection of 26 Kam Tin buildings
+also uses retained source façade atlases. Most buildings still have plain
+source-grey materials, and street-level details such as kerbs, railings, lamps,
+hydrants and trees need further authoring.
 [Build the official building pass](projects/hk01_kam_tin/REGIONAL_TRACKS.md#official-building-geometry)
 
 The detailed **431 m section between Kam Tin checkpoints 1 and 2** has its
-own source-fitted Blender road. **Route Twisk RWE / Repack Test** is the
-visual benchmark. [Kam Tin pilot road](projects/hk01_kam_tin/PILOT_ROAD.md)
+own source-fitted Blender road. **Hong Kong Full Map** and **Route Twisk RWE /
+Repack Test** are the visual benchmarks for roadside detail, vegetation and
+lighting. [Visual quality references](projects/hk01_kam_tin/REFERENCE_QUALITY.md)
+· [Kam Tin pilot road](projects/hk01_kam_tin/PILOT_ROAD.md)
 
 ## Start here / 從這裏開始
 
@@ -44,7 +48,7 @@ visual benchmark. [Kam Tin pilot road](projects/hk01_kam_tin/PILOT_ROAD.md)
 | Hong Kong road vehicles / 香港道路車輛 | Six local builds, a seven-vehicle test grid and a 101-entry catalogue | [Road vehicle builds](#hong-kong-road-vehicles--香港道路車輛) |
 | KMB buses / 九巴 | Six converted buses with OMSI-derived physics, selectable route displays and CSP Traffic Planner models | [Bus guide](docs/kmb_bus_test.md) · [Route display instructions](projects/kmb_bus_tools/README.md#set-a-route-display) |
 | Kam Tin / 錦田 | Provisional 3.445 km loop on the development PC and a checkpoint 1–2 road review in Blender | [Project README](projects/hk01_kam_tin/README.md) · [Pilot road](projects/hk01_kam_tin/PILOT_ROAD.md) · [Testing](projects/hk01_kam_tin/TESTING.md) |
-| Required map quality / 地圖品質目標 | Route Twisk reference standard and outstanding road, junction and scenery work | [Quality requirements](projects/hk01_kam_tin/REFERENCE_QUALITY.md) |
+| Required map quality / 地圖品質目標 | Hong Kong Full Map and Route Twisk references for road, roadside and scenery work | [Quality requirements](projects/hk01_kam_tin/REFERENCE_QUALITY.md) |
 | Chung Ngai Street / 忠義街 | Detailed urban scenery sample with official building models, terrain and aerial reference | [Street-level production](projects/hk01_kam_tin/STREET_DETAIL.md) |
 | Map source data / 地圖來源資料 | Whole-Hong-Kong master and regional inputs; detailed Kam Tin full-loop terrain, maps, imagery and buildings | [Full-HK master](projects/hk01_kam_tin/FULL_HONG_KONG.md) · [Data locations](projects/hk01_kam_tin/MAP_DATA.md) |
 | Earlier road-test tools / 早期考場工具 | Tin Kwong Road blockout and multi-centre experiments | Historical development notes below; [production plan](docs/map-production-plan.md) |

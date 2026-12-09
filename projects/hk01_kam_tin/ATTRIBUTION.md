@@ -124,3 +124,19 @@ The user selected the installed **Route Twisk RWE / Repack Test** as the desired
 Additional source textures are from **Poly Haven**, whose official asset license page identifies its assets as **CC0**: https://polyhaven.com/license . Assets used in the exported materials are `island_tree_01` (leaf cutouts and bark), `asphalt_02` (asphalt) and `aerial_grass_rock` (generic grass/rock ground). Additional candidate textures `tree_small_02` and `forest_ground_04` were downloaded for inspection but are not embedded by this pass. The per-file publisher URLs, author metadata, byte sizes, original MD5 and downloaded SHA256 are recorded in local `source/finish_library/manifest.json` and packaged `sources/finish_assets.json`. The original license page is retained locally as a reference snapshot, not republished as part of the track.
 
 Adaptations include 16-bit leaf-mask conversion, leaf-isolation/edge cleanup, colour adjustment, newly composed branch-spray atlases, a generic 75 m ground-texture mosaic, worn paint, authored tree geometry and authored folded steel rails/posts/bolts/reflectors. Leaf species and roadside positions are not survey claims. The generic ground texture is not georeferenced Hong Kong imagery. Visual rails follow provisional safety bounds and retain the original coarse wall collision behind them. Government data attribution and all existing source terms still apply to the retained CSDI scenery. The large source textures and generated models remain local.
+
+## Combined-map photographed surfaces and building façades
+
+The combined-map surface pass uses Poly Haven's [Asphalt 02](https://polyhaven.com/a/asphalt_02)
+and [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) by Rob Tuytel.
+Both use the [CC0 license](https://polyhaven.com/license). The diffuse images
+are encoded as BC1 DDS with mipmaps. Grass/rock colour is adjusted for the map's
+terrain. The source images repeat at 3 m and 15 m respectively.
+[Source file checksums](track_config/sources/finish_assets.json)
+
+The official building pass uses Lands Department Individualised `BUILDING`
+models, including reviewed textured variants in Kam Tin. Their façade and
+roof atlases are resized to a maximum of 2048 pixels. The track's
+`official_buildings_report.json` records the retained geometry and atlas
+source hashes. Map from Lands Department. Source data © Government of the
+Hong Kong Special Administrative Region.

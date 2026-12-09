@@ -1,6 +1,26 @@
-# Required quality reference — Route Twisk RWE / Repack Test
+# Hong Kong 1:1 visual quality references
 
-Selected by the user on November 14, 2026. The quality target is the installed RWE/Repack map, not merely a loadable geographic blockout. No reference assets are reused, and the reference installation is unchanged.
+## Hong Kong Full Map
+
+The local **Hong Kong Full Map** layout (`Hong Kong`, layout `HK`) matches
+the reference screenshot of a curved waterside road at dusk. Its layout
+loads 34 KN5 files totalling 7.64 GB. Its CSP configuration includes 199
+light series, water materials, grass and rain effects, and mesh adjustments.
+The preview shows double white centre lines, a textured concrete parapet,
+small barrier lights, water reflections and layered tree cover. The local
+installation was inspected read-only.
+
+The current one-map development build applies photographed asphalt and
+ground textures across the 55 regional models and includes source façade
+atlases on reviewed buildings in Kam Tin. A comparable waterside section
+needs a smooth road profile, individually placed markings and barriers,
+water edges, hillside vegetation and in-game lighting review. The 34-model
+layout confirms that a single selectable track can refer to many KN5 files.
+Its layout and preview give no performance benchmark for the current build.
+
+## Route Twisk RWE / Repack Test
+
+The earlier benchmark informed the Kam Tin comparison build.
 
 ## Current result
 
