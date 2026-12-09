@@ -35,6 +35,15 @@ requires the native outline to clear the mapped road.
 Official buildings can represent several parts of one mapped OSM footprint,
 so these counts describe source models.
 
+The local Individualised-model archive set now contains 22 validated sheets.
+Textured LandsD building layers are prepared in ten regions: Kowloon and Kam
+Tin, plus Yuen Long, Shek Yam, Tsuen Wan, Happy Valley, Sha Tin, So Kon Po,
+Sheung On Street and Yau Tong areas. A further 18 sheets were selected around
+those road clusters. For Wing Hau Street, source coverage follows its mapped
+Kwai Chung location rather than the conflicting legacy test-centre coordinate.
+This expands building geometry and facades. It does not extend the detailed
+road-surface conversion beyond the four adjoining Kowloon sheets.
+
 ## Roads and terrain
 
 The terrain conversion retains the photographed source ground and UVs.
@@ -116,12 +125,15 @@ below 0.5 mm for float32 polygon cuts. No road triangles exceed 25 degrees.
 The interior maximum is approximately 18.21 degrees. These checks cover the
 converted Kowloon area and its transition extensions.
 
-The 63-model combined package contains 23,063,373 triangles and about
-5.12 GB of KN5 data after recovering three additional textured buildings. The
-85 higher-resolution building atlases add about 136 MiB to the package. All 78
-installed manifest entries passed hash checks.
+The 71-model combined package contains 25,025,685 triangles and about
+7.09 GB of KN5 data. It includes 4,229 textured LandsD buildings, 85 of whose
+near-start atlases use up to 2,048 pixels. All 86 installed manifest entries
+passed hash checks.
 The background launch reached the physics engine and received session
-information, with an initialization time of 19.3 seconds on CSP 0.2.11.
+information, with an initialization time of 20.8 seconds on CSP 0.2.11.
+All 24,831 lane probes in the four-sheet detailed road area and all 844
+outer-boundary probes pass. Detailed road collision outside this area remains
+to be converted and checked.
 The installation and launch checks are retained
 in the [verification report](reports/landsd_baseline_verification.json).
 On-screen visual review, driving and frame-rate measurements remain pending.

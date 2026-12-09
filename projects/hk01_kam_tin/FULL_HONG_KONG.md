@@ -10,6 +10,17 @@ a separate pilot scene compares intact clean building candidates with textured
 and native photogrammetry references. Its driver-height review rejects raw
 photo geometry for direct foreground use and keeps missing structures explicit.
 
+## Current LandsD building coverage
+
+The local Individualised-model source archive set contains 22 validated map
+sheets. Textured building scenery has been prepared in ten regional layers,
+including the mapped exam-centre areas in Yuen Long, Shek Yam, Kowloon, Happy
+Valley, Sha Tin, So Kon Po, Chai Wan and Yau Tong. Wing Hau source collection
+follows its mapped Kwai Chung location because the legacy exam-centre point
+conflicts with the street's retained OSM position. The resulting build has
+4,229 textured LandsD models. Road and photographed-ground conversion remains
+limited to the four adjoining Kowloon sheets and their transition collar.
+
 ## Local authoring inputs
 
 `gis/hong_kong_master/` contains the master in **EPSG:2326, metres**:

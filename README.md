@@ -8,11 +8,10 @@ and 31 route records for future authoring.
 The **Lands Department 3D Visualisation Map** is the accepted scenery baseline.
 Four adjoining Kowloon sheets around the starting area use textured LandsD
 façades and roofs, photographed ground and terrain-fitted road collision.
-Buildings near the Practice start use higher-resolution LandsD textures
-where the source supports them.
-Individually modelled roadside trees follow LandsD canopy measurements.
-The build also includes native vegetation, infrastructure and other roadside
-objects from the source sheets.
+Textured LandsD building models now cover ten local regions, with source
+building detail across 22 downloaded map sheets. The surrounding road and
+terrain replacement still covers only the four Kowloon sheets and their join.
+Roadside trees and other LandsD scenery are built for that detailed road area.
 [LandsD baseline and build instructions](projects/hk01_kam_tin/LANDSD_BASELINE.md)
 
 ## Build and drive / 安裝及試玩
@@ -30,20 +29,20 @@ objects from the source sheets.
 
 The 55 regional road and ground models use photographed, mipmapped asphalt
 and terrain textures at their source physical scales. Bridges, tunnels, some
-road connections, detailed roadside scenery and verified driving-test routes
-still need authoring. The detailed-area lane-support and boundary-height
-checks pass for all four sheets and their transition area. The December 10
-combined build reached the physics engine and received session information.
-Actual driving, visual comparison and performance benchmarking remain open.
+road connections, detailed roadside scenery outside the Kowloon area and
+verified driving-test routes still need authoring. The detailed Kowloon
+lane-support and boundary-height checks pass for all four sheets and their
+transition area. The latest combined build reached the physics engine and
+received session information. Actual driving, in-game visual comparison and
+performance benchmarking remain open.
 
 An optional Lands Department building pass replaces matching blockout
-buildings with complete official 3D geometry in areas covered by the local
-source downloads. It retains native building elevations and records source
-hashes and alignment exceptions. The first textured Kowloon conversion and
-the reviewed Kam Tin models use retained source façade and roof atlases.
-Scenery outside the converted source areas uses the existing regional
-building layers. Distant scanned vegetation, plain fallback buildings,
-stretched source meshes and street lighting still need refinement.
+buildings with official 3D geometry in the ten locally covered regions. It
+retains native building elevations and records source hashes and alignment
+exceptions. The textured Kowloon buildings and reviewed Kam Tin models use
+retained source façade and roof atlases. Roads, terrain and roadside scenery
+outside the four detailed Kowloon sheets use existing regional layers. Some source buildings still fall back to plain geometry. Distant scanned
+vegetation, stretched source meshes and street lighting also need refinement.
 [Build the official building pass](projects/hk01_kam_tin/REGIONAL_TRACKS.md#official-building-geometry)
 
 The detailed **431 m section between Kam Tin checkpoints 1 and 2** has its
