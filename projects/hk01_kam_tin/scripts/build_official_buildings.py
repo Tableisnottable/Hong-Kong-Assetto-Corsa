@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter, defaultdict
 import json
+import hashlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -15,6 +16,7 @@ from collect_build_data import ROOT, digest
 from kn5_test_writer import export_arrays
 from package_hong_kong_map import ORIGIN, publish, regional_inputs
 from prepare_building_review import ORIGIN as IMPORT_ORIGIN, local_resource, model_primitives
+from prepare_route_scenery import dds_mips
 from research_quality_sources import save
 from verify_track import scan
 
@@ -28,13 +30,20 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def source_buildings(folders, regions):
+def source_buildings(folders, regions, textured_folders=()):
     """Import complete native models and retain hashes of their dependencies."""
-    paths = sorted({p.resolve() for folder in folders
-                    for p in folder.glob("nontextured_models_*/BUILDING/*/*.gltf")})
+    clean_paths = sorted({p.resolve() for folder in folders
+                         for p in folder.glob("nontextured_models_*/BUILDING/*/*.gltf")})
+    textured_paths = sorted({p.resolve() for folder in textured_folders
+                            for p in folder.glob("*/BUILDING/*/*.gltf")})
+    # Prefer the complete textured source for a model when its data are usable.
+    # Failed texture/material checks leave the clean model available for import.
+    paths = textured_paths + clean_paths
+    clean_set = set(clean_paths)
     if not paths:
-        raise ValueError("No extracted LandsD non-textured BUILDING models found")
+        raise ValueError("No extracted LandsD BUILDING models found")
     seen = {}
+    textured_ids = set()
     grouped = defaultdict(list)
     skipped = []
     bounds = [box(*row["bounds"]) for row in regions]
@@ -43,11 +52,26 @@ def source_buildings(folders, regions):
         dependencies = [local_resource(path.parent, b["uri"]) for b in document["buffers"]]
         hashes = {p.name: digest(p) for p in (path, *dependencies)}
         if path.stem in seen:
+            if path in clean_set and path.stem in textured_ids:
+                continue
             if seen[path.stem] != hashes:
                 raise ValueError(f"Conflicting copies of official model {path.stem}")
             continue
-        seen[path.stem] = hashes
+        seen[path.stem] = hashes.copy()
         parts = list(model_primitives(path))
+        if not parts:
+            skipped.append({"id": path.stem, "reason": "empty_source_model"})
+            continue
+        textured = any(part["image"] is not None for part in parts)
+        if textured:
+            if any(part["image"] is None or not part["image"].is_file()
+                   or part["uv"] is None or not np.isfinite(part["uv"]).all()
+                   or (part["colors"] is not None and not np.allclose(part["colors"], 1.))
+                   for part in parts):
+                skipped.append({"id": path.stem, "reason": "missing_or_unsupported_source_material"})
+                del seen[path.stem]
+                continue
+            hashes.update({part["image"].name: digest(part["image"]) for part in parts})
         vertices = np.concatenate([part["vertices"] + IMPORT_ORIGIN for part in parts])
         if not np.isfinite(vertices).all():
             raise ValueError(f"Non-finite official building {path.stem}")
@@ -63,9 +87,7 @@ def source_buildings(folders, regions):
             reason = "region_boundary_needs_review"
         elif footprint.area < 1 or np.ptp(vertices[:, 2]) < .5:
             reason = "flat_or_tiny_source_geometry"
-        elif any(part["image"] is not None for part in parts):
-            reason = "textured_model_requires_material_import"
-        else:
+        elif not textured:
             colors = np.concatenate([
                 part["colors"][:, :3] * np.asarray(part["color"][:3])
                 if part["colors"] is not None
@@ -77,16 +99,23 @@ def source_buildings(folders, regions):
                 reason = "source_color_requires_material_import"
         if reason:
             skipped.append({"id": path.stem, "reason": reason})
+            if textured:
+                del seen[path.stem]
             continue
         triangles = np.concatenate([
             (part["vertices"] + IMPORT_ORIGIN)[part["faces"]] for part in parts])
-        grouped[regions[owners[0]]["id"]].append({
+        candidate = {
             "id": path.stem, "footprint": footprint, "triangles": triangles,
             "source": path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path),
             "source_hashes": hashes,
             "native_base_m": float(vertices[:, 2].min()),
             "native_top_m": float(vertices[:, 2].max()),
-        })
+        }
+        if textured:
+            candidate.update({"parts": parts, "path": path,
+                              "georef_no": path.stem[1:11]})
+            textured_ids.add(path.stem)
+        grouped[regions[owners[0]]["id"]].append(candidate)
         if (index + 1) % 500 == 0:
             print(f"Imported {index+1}/{len(paths)} official models", flush=True)
     return grouped, skipped, len(paths)
@@ -130,21 +159,24 @@ def textured_attributes(part):
     keep = lengths > 1e-8
     uv = part["uv"][part["faces"][keep]].copy()
     uv[:, :, 1] = 1. - uv[:, :, 1]
-    return np.concatenate((xyz[keep], np.repeat((normals[keep] / lengths[keep, None])[:, None], 3, axis=1),
+    shading_normals = np.repeat((normals[keep] / lengths[keep, None])[:, None], 3, axis=1)
+    if part.get("normals") is not None:
+        shading_normals = part["normals"][part["faces"][keep]][:, :, [0, 2, 1]] * [1, 1, -1]
+    return np.concatenate((xyz[keep], shading_normals,
                            uv), axis=2).reshape(-1, 8).astype("<f4")
 
 
-def build(folders, regions, output):
+def build(folders, regions, output, textured_folders=()):
     output.mkdir()
-    grouped, skipped, source_count = source_buildings(folders, regions)
+    grouped, skipped, source_count = source_buildings(folders, regions, textured_folders)
     terrain = Terrain(MASTER / "hk_terrain_5m.npz")
     # Source colours are linear RGB. PNG diffuse textures store sRGB.
     grey = round((1.055 * .8 ** (1 / 2.4) - .055) * 255)
-    textures = {"BUILDINGS": output / "official_fallback.png",
-                "GOV_BUILDINGS": output / "official_native_grey.png"}
+    base_textures = {"BUILDINGS": output / "official_fallback.png",
+                     "GOV_BUILDINGS": output / "official_native_grey.png"}
     for material, color in (("BUILDINGS", (173, 166, 146)),
                             ("GOV_BUILDINGS", (grey, grey, grey))):
-        Image.new("RGB", (4, 4), color).save(textures[material])
+        Image.new("RGB", (4, 4), color).save(base_textures[material])
     results, provenance = [], []
     textured_candidates = []
     textured_rejections = Counter()
@@ -189,9 +221,11 @@ def build(folders, regions, output):
         skipped.extend(rejected)
         if not accepted:
             continue
-        textured = []
+        textures = base_textures.copy()
+        textured = [candidate for candidate in accepted if "parts" in candidate]
+        accepted = [candidate for candidate in accepted if "parts" not in candidate]
         accepted_georefs = {candidate["id"][1:11] for candidate in accepted if candidate["id"].startswith("B")}
-        textured_georefs = set()
+        textured_georefs = {candidate["georef_no"] for candidate in textured}
         extent = box(*row["bounds"])
         for candidate in textured_candidates:
             georef = candidate["georef_no"]
@@ -226,24 +260,35 @@ def build(folders, regions, output):
             texture_hashes = set()
             for part in candidate["parts"]:
                 image = part["image"]
-                key = digest(image)
-                texture_hashes.add(key)
+                source_hash = digest(image)
+                factor = np.asarray(part["color"][:3], dtype=float)
+                key = hashlib.sha256((source_hash + repr(factor.tolist())).encode()).hexdigest()
                 texture_path = textures.get("FACADE_" + key[:16])
                 if texture_path is None:
-                    texture_path = output / ("facade_" + key[:16] + ".jpg")
+                    texture_path = output / ("facade_" + key[:16] + ".dds")
                     with Image.open(image) as source:
                         prepared_texture = source.convert("RGB")
-                        prepared_texture.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
-                        prepared_texture.save(texture_path, quality=92, optimize=True)
+                        prepared_texture.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+                    # Base-colour factors multiply linear RGB in glTF.
+                    pixels = np.asarray(prepared_texture, dtype=float) / 255.
+                    linear = np.where(pixels <= .04045, pixels / 12.92, ((pixels + .055) / 1.055) ** 2.4)
+                    linear = np.clip(linear * factor, 0., 1.)
+                    srgb = np.where(linear <= .0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - .055)
+                    prepared_texture = Image.fromarray(np.rint(srgb * 255).astype(np.uint8))
+                    # Power-of-two dimensions provide a complete BC1 mip chain.
+                    dimensions = tuple(max(4, 2 ** int(np.floor(np.log2(v)))) for v in prepared_texture.size)
+                    prepared_texture = prepared_texture.resize(dimensions, Image.Resampling.LANCZOS)
+                    dds_mips(prepared_texture, texture_path)
                     textures["FACADE_" + key[:16]] = texture_path
+                texture_hashes.add(digest(texture_path))
                 textured_groups[key].append(textured_attributes(part))
             provenance.append({"id": candidate["id"], "georef_no": candidate["georef_no"],
-                               "building_object_id": candidate["building_object_id"],
+                               "building_object_id": candidate.get("building_object_id"),
                                "source": candidate["path"].relative_to(ROOT).as_posix(),
                                "source_hashes": candidate["source_hashes"], "region": row["id"],
                                "native_base_m": candidate["native_base_m"],
                                "native_top_m": candidate["native_top_m"],
-                               "footprint_hull_iou": candidate["footprint_hull_iou"],
+                               "footprint_hull_iou": candidate.get("footprint_hull_iou"),
                                "texture_sha256": sorted(texture_hashes),
                                "material_role": "official textured facade and roof"})
         for key, triangles in textured_groups.items():
@@ -251,7 +296,7 @@ def build(folders, regions, output):
             faces = np.arange(len(attribute), dtype=np.int32).reshape(-1, 3)
             material_name = "FACADE_" + key[:16]
             meshes.append(("GOV_FACADE_" + row["id"] + "_" + key[:16], attribute,
-                           faces, material_name, True, True, 8000.))
+                           faces, material_name, True, True, 2500.))
             official_triangles += len(faces)
         path = output / f"official_{row['id']}.kn5"
         settings = {name: {"ambient": .4, "diffuse": .85, "specular": .02}
@@ -281,7 +326,9 @@ def build(folders, regions, output):
                 "models": results, "buildings": provenance, "skipped": skipped,
                 "skip_reasons": dict(Counter(row["reason"] for row in skipped)),
                 "textured_variant_rejections": dict(textured_rejections),
-                "material": "Native source-grey diffuse and reviewed facade and roof atlases",
+                "material": "Native source-grey diffuse and mipmapped LandsD facade and roof atlases",
+                "textured_source_folders": [p.relative_to(ROOT).as_posix() if p.is_relative_to(ROOT) else str(p)
+                                             for p in textured_folders],
                 "source": "Lands Department 3D Visualisation Map BUILDING models",
                 "runtime_test": "pending player test"}
     save(output / "prepared.json", prepared)
@@ -295,6 +342,8 @@ def main():
     parser.add_argument("--model-root", action="append", type=Path,
                         help="Extracted source folder containing nontextured_models_* folders. Repeat for more sources.")
     parser.add_argument("--source-root", type=Path, default=ROOT / "release_full_hk/content/tracks")
+    parser.add_argument("--textured-root", action="append", type=Path,
+                        help="Extracted Individualised tiles, with SHEET/BUILDING/model/model.gltf folders.")
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
     regions = regional_inputs(args.source_root.resolve())
@@ -302,7 +351,7 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".official_buildings_") as temporary:
         staged = Path(temporary) / "buildings"
-        summary = build(folders, regions, staged)
+        summary = build(folders, regions, staged, [p.resolve() for p in (args.textured_root or [])])
         publish(staged, args.output)
     print(json.dumps(summary, indent=2))
 

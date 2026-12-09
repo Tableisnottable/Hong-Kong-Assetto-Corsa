@@ -1,0 +1,100 @@
+"""Check installed hashes, detailed-road lane support, sheet seams and road grades."""
+import argparse
+import configparser
+import json
+from pathlib import Path
+
+import numpy as np
+import shapely as geo
+from shapely.geometry import Point, box, shape
+
+from build_hong_kong_tracks import MASTER, surfaces
+from collect_build_data import ROOT, digest
+from package_hong_kong_map import ORIGIN, TRACK, verify_manifest
+from research_quality_sources import save
+from verify_track import support
+
+
+def verify(ac_root, surface_folder):
+    installed = ac_root / "content/tracks" / TRACK
+    manifest = verify_manifest(installed)
+    prepared = json.loads((surface_folder / "prepared.json").read_text(encoding="utf-8"))
+    mask = shape(prepared["replacement_mask_game_xz"])
+    coverage = geo.transform(mask, lambda xy: xy * [1, -1] + ORIGIN)
+    with np.load(surface_folder / "road_collision.npz") as data:
+        triangles = data["triangles"]
+    surface_hashes_match = all(digest(installed / row["model"]) == row["sha256"] for row in prepared["models"])
+    tree = geo.STRtree(geo.polygons(triangles[:, :, [0, 2]]))
+    failures, samples = [], 0
+    min_clearance, max_clearance = float("inf"), float("-inf")
+    inner = coverage.buffer(-2.)
+    for region in prepared["affected_regions"]:
+        region_id = region.replace("hk_full_", "HK_").upper()
+        folder = MASTER / "regions" / region_id
+        records = json.loads((folder / "roads_grid.json").read_text(encoding="utf-8"))["roads"]
+        roads, lines, _ = surfaces(records, coverage)
+        for row, line, width in lines:
+            for part in geo.get_parts(line.intersection(inner)):
+                if part.geom_type != "LineString" or part.length < 1.:
+                    continue
+                stations = np.linspace(.25, part.length - .25, max(2, int(np.ceil(part.length / 5.))))
+                for station in stations:
+                    centre = np.asarray(part.interpolate(station).coords[0])
+                    direction = (np.asarray(part.interpolate(min(part.length, station + .2)).coords[0])
+                                 - np.asarray(part.interpolate(max(0., station - .2)).coords[0]))
+                    length = np.linalg.norm(direction)
+                    if length < .01:
+                        continue
+                    lateral = np.array([-direction[1], direction[0]]) / length * min(1.5, width * .2)
+                    for xy in (centre - lateral, centre, centre + lateral):
+                        if not roads.covers(Point(xy)):
+                            continue
+                        xz = (xy - ORIGIN) * [1, -1]
+                        ids = tree.query(Point(xz), predicate="intersects")
+                        hit = support(np.array([xz[0], 0., xz[1]]), triangles[ids])
+                        samples += 1
+                        if hit is None:
+                            failures.append({"road": row.get("tags", {}).get("name", row.get("id")),
+                                             "xy_epsg2326": xy.tolist()})
+                        else:
+                            min_clearance = min(min_clearance, hit["surface_y_m"])
+                            max_clearance = max(max_clearance, hit["surface_y_m"])
+    cross = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    slopes = np.degrees(np.arccos(np.clip(cross[:, 1] / np.linalg.norm(cross, axis=1), -1., 1.)))
+    centres = triangles[:, :, [0, 2]].mean(axis=1)
+    interior = geo.distance(geo.points(centres), mask.boundary) >= 35.
+    models_ini = installed / "models.ini"
+    ini = configparser.ConfigParser()
+    ini.read(models_ini, encoding="utf-8")
+    names = [ini.get(section, "FILE") for section in ini.sections()]
+    models_valid = (len(names) == len(set(names)) and all((installed / name).is_file() for name in names)
+                    and all(" =" not in line and "= " not in line
+                            for line in models_ini.read_text(encoding="utf-8").splitlines() if "=" in line))
+    report = {"track": TRACK, "installed_files_verified": len(manifest["files"]),
+              "model_list_references_verified": len(names), "model_list_valid": models_valid,
+              "installed_surface_models_match_prepared": surface_hashes_match,
+              "detailed_road_lane_probes": samples, "unsupported_lane_probes": len(failures),
+              "unsupported_samples": failures[:100], "detailed_road_triangles": len(triangles),
+              "interior_max_road_slope_degrees": float(slopes[interior].max()),
+              "transition_road_triangles_above_25_degrees": int(((slopes > 25.) & ~interior).sum()),
+              "supported_road_height_range_m": [min_clearance, max_clearance],
+              "surface_preparation_sha256": digest(surface_folder / "prepared.json"),
+              "passed": not failures and models_valid and surface_hashes_match and bool(samples),
+              "runtime_driving_and_fps": "pending separate in-game test"}
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ac-root", type=Path, required=True)
+    parser.add_argument("--surfaces", type=Path, default=ROOT / "gis/landsd_surfaces")
+    parser.add_argument("--report", type=Path, default=ROOT / "reports/landsd_baseline_verification.json")
+    args = parser.parse_args()
+    report = verify(args.ac_root, args.surfaces)
+    save(args.report, report)
+    print(json.dumps(report, indent=2))
+    return 0 if report["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

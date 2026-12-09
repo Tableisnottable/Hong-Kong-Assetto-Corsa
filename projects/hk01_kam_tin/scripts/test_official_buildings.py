@@ -1,5 +1,6 @@
 """Regression checks for whole-building replacement and game control retention."""
 from pathlib import Path
+import json
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -7,13 +8,71 @@ import numpy as np
 from PIL import Image
 from shapely.geometry import box, mapping
 
-from build_official_buildings import IMPORT_ORIGIN, select_replacements, textured_attributes
+from build_official_buildings import IMPORT_ORIGIN, select_replacements, source_buildings, textured_attributes
 from kn5_test_writer import export_arrays
 from package_hong_kong_map import ORIGIN, transform_region, write_models_ini
 from verify_track import scan
 
 
 class OfficialBuildingTests(unittest.TestCase):
+    def source_fixture(self, directory, textured):
+        directory.mkdir(parents=True)
+        positions = np.array([[0, 0, 0], [4, 0, 0], [0, 0, -4], [0, 5, 0]], dtype="<f4")
+        uv = np.array([[0, 0], [1, 0], [0, 1], [1, 1]], dtype="<f4")
+        indices = np.array([0, 1, 2, 0, 3, 1], dtype="<u2")
+        payload = positions.tobytes() + uv.tobytes() + indices.tobytes()
+        (directory / "model.bin").write_bytes(payload)
+        Image.new("RGB", (8, 8), (120, 90, 60)).save(directory / "facade.png")
+        material = {"baseColorTexture": {"index": 0}} if textured else {"baseColorFactor": [.8, .8, .8, 1.]}
+        document = {
+            "asset": {"version": "2.0"}, "buffers": [{"uri": "model.bin", "byteLength": len(payload)}],
+            "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 48},
+                            {"buffer": 0, "byteOffset": 48, "byteLength": 32},
+                            {"buffer": 0, "byteOffset": 80, "byteLength": 12}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3"},
+                          {"bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC2"},
+                          {"bufferView": 2, "componentType": 5123, "count": 6, "type": "SCALAR"}],
+            "images": [{"uri": "facade.png"}], "textures": [{"source": 0}],
+            "materials": [{"pbrMetallicRoughness": material}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1},
+                                         "indices": 2, "material": 0}]}],
+            "nodes": [{"mesh": 0, "translation": [IMPORT_ORIGIN[0], 0, -IMPORT_ORIGIN[1]]}],
+            "scenes": [{"nodes": [0]}], "scene": 0,
+        }
+        path = directory / "B1234567890.gltf"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        return path
+
+    def test_textured_source_takes_precedence_over_clean_copy(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            clean = root / "clean"
+            textured = root / "textured"
+            self.source_fixture(clean / "nontextured_models_test/BUILDING/B1234567890", False)
+            self.source_fixture(textured / "sheet/BUILDING/B1234567890", True)
+            regions = [{"id": "test", "bounds": [825990, 832990, 826010, 833010]}]
+            grouped, skipped, count = source_buildings([clean], regions, [textured])
+            self.assertEqual(count, 2)
+            self.assertEqual(skipped, [])
+            self.assertEqual(len(grouped["test"]), 1)
+            candidate = grouped["test"][0]
+            self.assertEqual(candidate["parts"][0]["color"], [1., 1., 1., 1.])
+            self.assertIn("facade.png", candidate["source_hashes"])
+
+    def test_missing_texture_uses_intact_clean_model(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            clean = root / "clean"
+            textured = root / "textured"
+            self.source_fixture(clean / "nontextured_models_test/BUILDING/B1234567890", False)
+            path = self.source_fixture(textured / "sheet/BUILDING/B1234567890", True)
+            (path.parent / "facade.png").unlink()
+            regions = [{"id": "test", "bounds": [825990, 832990, 826010, 833010]}]
+            grouped, skipped, _ = source_buildings([clean], regions, [textured])
+            self.assertEqual(len(grouped["test"]), 1)
+            self.assertNotIn("parts", grouped["test"][0])
+            self.assertEqual(skipped[0]["reason"], "missing_or_unsupported_source_material")
+
     def test_model_list_uses_assetto_corsa_ini_delimiters(self):
         with TemporaryDirectory() as temporary:
             path = Path(temporary) / "models.ini"

@@ -102,7 +102,7 @@ def apply_surface_textures(model, updates):
     model.rebuild_prefix(updates)
 
 
-def transform_region(row, destination, primary, replace_buildings=False, texture_updates=None):
+def transform_region(row, destination, primary, replace_buildings=False, texture_updates=None, detailed_surfaces=None):
     model = Kn5(row["model"])
     if texture_updates:
         apply_surface_textures(model, texture_updates)
@@ -114,6 +114,10 @@ def transform_region(row, destination, primary, replace_buildings=False, texture
         replaced_nodes = sum(node.name.startswith("BLDG_") for node in model.root.children)
         model.root.children = [node for node in model.root.children if not node.name.startswith("BLDG_")]
     offset = np.r_[row["origin"][0] - ORIGIN[0], 0., ORIGIN[1] - row["origin"][1]]
+    surface_nodes_replaced = 0
+    if detailed_surfaces and row["id"] in detailed_surfaces["affected_regions"]:
+        from build_landsd_surfaces import crop_regional_surfaces
+        surface_nodes_replaced = crop_regional_surfaces(model, detailed_surfaces["mask"], offset)
     road_triangles = []
     spawns = {}
     collapsed_triangles = 0
@@ -128,6 +132,13 @@ def transform_region(row, destination, primary, replace_buildings=False, texture
                 matrix = np.frombuffer(node.payload, dtype="<f4").reshape(4, 4)
                 matrix[3, :3] += offset
                 if primary and node.name in {"AC_PIT_0", "AC_START_0", "AC_HOTLAP_START_0"}:
+                    if detailed_surfaces:
+                        from shapely.geometry import Point
+                        if detailed_surfaces["mask"].covers(Point(matrix[3, [0, 2]])):
+                            hit = support(matrix[3, :3], detailed_surfaces["road_triangles"])
+                            if hit is None:
+                                raise ValueError(f"Detailed road does not support {node.name}")
+                            matrix[3, 1] = hit["surface_y_m"] + .04
                     spawns[node.name] = matrix[3, :3].copy()
             if not (primary and node.name.startswith(CONTROL_PREFIXES)):
                 node.name = row["id"] + "_" + node.name
@@ -159,6 +170,8 @@ def transform_region(row, destination, primary, replace_buildings=False, texture
             raise ValueError("Regional map contains a skinned mesh")
     spawn_checks = {}
     if primary:
+        if detailed_surfaces:
+            road_triangles.append(detailed_surfaces["road_triangles"])
         if len(spawns) != 3 or not road_triangles:
             raise ValueError("The starting region needs all three Practice start nodes and road collision")
         road = np.concatenate(road_triangles)
@@ -189,6 +202,7 @@ def transform_region(row, destination, primary, replace_buildings=False, texture
         "source_sha256": digest(row["model"]), "bytes": result["file_bytes"],
         "spawn_checks": spawn_checks, "collapsed_triangles_removed": collapsed_triangles,
         "replaced_building_nodes": replaced_nodes,
+        "replaced_surface_nodes": surface_nodes_replaced,
     }
 
 
@@ -268,9 +282,49 @@ def write_models_ini(path, model_names):
         models.write(stream, space_around_delimiters=False)
 
 
-def build(rows, output, official_folder=None, photographed_surfaces=False):
+def detailed_surface_inputs(folder, rows):
+    if folder is None:
+        return None
+    from shapely.geometry import shape
+    verify_manifest(folder)
+    prepared = json.loads((folder / "prepared.json").read_text(encoding="utf-8"))
+    if prepared["origin_epsg2326"] != ORIGIN.tolist():
+        raise ValueError("Detailed surfaces use a different map origin")
+    sources = {row["id"]: row for row in rows}
+    for region, sha in prepared["affected_regions"].items():
+        if region not in sources or digest(sources[region]["model"]) != sha:
+            raise ValueError(f"Rebuild detailed surfaces for the changed source region: {region}")
+    for row in prepared["models"]:
+        path = folder / row["model"]
+        if path.parent.resolve() != folder.resolve() or digest(path) != row["sha256"]:
+            raise ValueError("Invalid detailed-surface model path/hash")
+        checks = scan(path, require_spawns=False)
+        if not checks["passed"] or not checks["physical_mesh_hashes"]:
+            raise ValueError(f"Invalid detailed road/ground collision: {checks['errors']}")
+    with np.load(folder / "road_collision.npz") as data:
+        triangles = data["triangles"].copy()
+    if triangles.ndim != 3 or triangles.shape[1:] != (3, 3) or not np.isfinite(triangles).all():
+        raise ValueError("Invalid detailed road collision reference")
+    return prepared | {"mask": shape(prepared["replacement_mask_game_xz"]), "road_triangles": triangles}
+
+
+def build(rows, output, official_folder=None, photographed_surfaces=False, surface_folder=None, scenery_folder=None):
     official = official_inputs(official_folder, rows)
     replacements = {row["region"]: row for row in official["models"]} if official else {}
+    detailed = detailed_surface_inputs(surface_folder, rows)
+    scenery = None
+    if scenery_folder:
+        verify_manifest(scenery_folder)
+        scenery = json.loads((scenery_folder / "scenery_report.json").read_text(encoding="utf-8"))
+        if (not detailed or scenery["origin_epsg2326"] != ORIGIN.tolist()
+                or scenery["surface_dependency_sha256"] != digest(surface_folder / "prepared.json")):
+            raise ValueError("Rebuild roadside scenery against the selected detailed surfaces")
+        path = scenery_folder / scenery["model"]
+        if path.parent.resolve() != scenery_folder.resolve() or digest(path) != scenery["kn5_sha256"]:
+            raise ValueError("Invalid roadside scenery model path/hash")
+        checks = scan(path, require_spawns=False)
+        if not checks["passed"] or checks["physical_mesh_hashes"]:
+            raise ValueError(f"Invalid roadside scenery: {checks['errors']}")
     output.mkdir()
     (output / "data").mkdir()
     (output / "ui").mkdir()
@@ -279,7 +333,7 @@ def build(rows, output, official_folder=None, photographed_surfaces=False):
     for index, row in enumerate(rows):
         result = transform_region(row, output / (row["id"] + ".kn5"), primary=index == 0,
                                   replace_buildings=row["id"] in replacements,
-                                  texture_updates=texture_updates)
+                                  texture_updates=texture_updates, detailed_surfaces=detailed)
         results.append(result)
         print(f"Verified {index+1}/{len(rows)}: {row['id']}", flush=True)
     regional_results = results.copy()
@@ -290,6 +344,18 @@ def build(rows, output, official_folder=None, photographed_surfaces=False):
                             "triangles": row["triangles"], "mesh_nodes": row["mesh_nodes"],
                             "bytes": row["bytes"], "role": "official_and_remaining_fallback_buildings"})
         save(output / "official_buildings_report.json", official)
+    if detailed:
+        for row in detailed["models"]:
+            shutil.copy2(surface_folder / row["model"], output / row["model"])
+            results.append({key: value for key, value in row.items() if key != "source_hashes"})
+        save(output / "landsd_surfaces_report.json", {key: value for key, value in detailed.items()
+                                                      if key not in {"mask", "road_triangles"}})
+    if scenery:
+        shutil.copy2(scenery_folder / scenery["model"], output / scenery["model"])
+        results.append({"model": scenery["model"], "sha256": scenery["kn5_sha256"],
+                        "triangles": scenery["triangles"], "mesh_nodes": scenery["mesh_nodes"],
+                        "bytes": scenery["file_bytes"], "role": "landsd_textured_roadside_scenery"})
+        shutil.copy2(scenery_folder / "decimation_report.json", output / "landsd_scenery_report.json")
     write_models_ini(output / "models.ini", (row["model"] for row in results))
     for name in ("surfaces.ini", "lighting.ini"):
         shutil.copy2(rows[0]["folder"] / "data" / name, output / "data" / name)
@@ -301,6 +367,10 @@ def build(rows, output, official_folder=None, photographed_surfaces=False):
     version = VERSION + ("-photographed-surfaces" if photographed_surfaces else "")
     if official:
         version += "-official-buildings"
+    if detailed:
+        version += "-landsd-surfaces"
+    if scenery:
+        version += "-scenery"
     save(output / "ui/ui_track.json", {
         "name": "Hong Kong 1:1 - Full Territory", "country": "Hong Kong", "city": "Hong Kong",
         "run": "Free roam", "tags": ["Hong Kong", "freeroam", "practice"], "pitboxes": "1",
@@ -311,6 +381,8 @@ def build(rows, output, official_folder=None, photographed_surfaces=False):
         + ("Photographed asphalt and ground textures. " if photographed_surfaces else "") +
         (f"Includes {official['official_buildings']} native LandsD building models in selected areas, "
          f"{official.get('textured_buildings', 0)} with source façades. " if official else "") +
+        ("Photographed LandsD terrain and terrain-fitted road collision in the Kowloon source tiles. " if detailed else "") +
+        ("Native textured vegetation, infrastructure and roadside scenery in the Kowloon tiles. " if scenery else "") +
         "Bridge decks, tunnels, detailed scenery and complete route connectivity require further authoring.",
     })
     report = {"track": TRACK, "version": version, "region_count": len(rows),
@@ -334,6 +406,13 @@ def build(rows, output, official_folder=None, photographed_surfaces=False):
             ("source_models", "official_buildings",
              "osm_footprints_replaced", "official_triangles", "skip_reasons")}
         report["official_buildings"]["textured_buildings"] = official.get("textured_buildings", 0)
+    if detailed:
+        report["landsd_surfaces"] = {"sheets": [row["sheet"] for row in detailed["models"]],
+                                    "road_triangles": len(detailed["road_triangles"]),
+                                    "transition_width_m": detailed["transition_width_m"]}
+    if scenery:
+        report["landsd_scenery"] = {"triangles": scenery["triangles"], "mesh_nodes": scenery["mesh_nodes"],
+                                    "texture_gpu_payload_bytes": scenery["texture_gpu_payload_bytes"]}
     save(output / "build_report.json", report)
     (output / "TESTING.txt").write_text(
         "HONG KONG 1:1 - FULL TERRITORY\n\n"
@@ -385,6 +464,10 @@ def main():
                         help="Prepared building folder from build_official_buildings.py")
     parser.add_argument("--photographed-surfaces", action="store_true",
                         help="Use the downloaded Poly Haven asphalt and ground textures")
+    parser.add_argument("--landsd-surfaces", type=Path,
+                        help="Prepared photographed terrain and road collision from build_landsd_surfaces.py")
+    parser.add_argument("--landsd-scenery", type=Path,
+                        help="Prepared textured vegetation and roadside scenery from prepare_landsd_scenery.py")
     args = parser.parse_args()
     if args.install_root:
         if not (args.install_root / "acs.exe").is_file() or not (args.install_root / "content/tracks").is_dir():
@@ -399,7 +482,8 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".hong_kong_") as temporary:
         staged = Path(temporary) / TRACK
-        summary = build(rows, staged, args.official_buildings, args.photographed_surfaces)
+        summary = build(rows, staged, args.official_buildings, args.photographed_surfaces,
+                        args.landsd_surfaces, args.landsd_scenery)
         publish(staged, args.output)
     if args.install_root:
         publish(args.output, args.install_root / "content/tracks" / TRACK)

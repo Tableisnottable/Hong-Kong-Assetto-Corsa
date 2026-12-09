@@ -5,11 +5,17 @@ Hong Kong at **1:1 scale** in Assetto Corsa. The development build combines
 mapped at-grade road lines. The project also tracks 13 driving-test centres
 and 31 route records for future authoring.
 
+The **Lands Department 3D Visualisation Map** is the accepted scenery baseline.
+The first textured conversion covers two adjoining Kowloon sheets around the
+starting area, with source façades, photographed ground and terrain-fitted
+road collision. The conversion also prepares vegetation and roadside objects.
+[LandsD baseline and build instructions](projects/hk01_kam_tin/LANDSD_BASELINE.md)
+
 ## Build and drive / 安裝及試玩
 
 1. Prepare the source data and build the regional models, then assemble them
    into the combined track. GitHub contains the source and instructions.
-   The generated game models total about 2.0 GB and are built locally.
+   The generated game models occupy several gigabytes and are built locally.
    [Build instructions](projects/hk01_kam_tin/REGIONAL_TRACKS.md#build-locally)
 2. Install the `hk_full_hong_kong` folder under Assetto Corsa's
    `content/tracks` folder. Keep its `models.ini`, KN5 files, `data` and

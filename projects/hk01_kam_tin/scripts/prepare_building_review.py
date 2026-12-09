@@ -70,8 +70,15 @@ def model_primitives(path):
                 if texture:
                     entry = document["images"][document["textures"][texture["index"]]["source"]]
                     image = local_resource(path.parent, entry["uri"])
+                normals = None
+                if "NORMAL" in attributes:
+                    normals = accessor(document, buffers, attributes["NORMAL"]).astype(np.float64)
+                    normals = normals @ np.linalg.inv(matrix[:3, :3])
+                    normals = normals[:, [0, 2, 1]] * [1, -1, 1]
+                    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
                 yield {"vertices": vertices, "faces": faces, "uv": uv, "colors": colors,
-                       "image": image, "color": pbr.get("baseColorFactor", [.65, .65, .65, 1.])}
+                       "normals": normals, "image": image,
+                       "color": pbr.get("baseColorFactor", [1., 1., 1., 1.])}
         for child in node.get("children", []):
             yield from visit(child, matrix)
         active.remove(index)

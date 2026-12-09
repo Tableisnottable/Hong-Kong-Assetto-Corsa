@@ -1,5 +1,18 @@
 # Sources and attribution
 
+## Textured Kowloon scenery baseline
+
+Map from Lands Department. Source data © Government of the Hong Kong Special
+Administrative Region. The Individualised models supply the geometry and
+textures for buildings, terrain, vegetation, infrastructure, water and other
+ground objects in sheets `11-NW-20B` and `11-NW-20D`. The conversion applies
+local metre coordinates, texture resizing and mipmaps, spatial batches,
+scenery mesh reduction, road clearance and terrain transitions. Road profiles
+also use the Lands Department 5 m DTM and OpenStreetMap road references.
+Original downloads and per-source hashes remain in the local source manifest.
+[Lands Department 3D mapping](https://www.landsd.gov.hk/en/survey-mapping/mapping/3d-mapping.html)
+· [Individualised models](https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1671676915450_88604)
+
 ## Official building pass for the combined Hong Kong map
 
 **Map from Lands Department. Source data © Government of the Hong Kong

@@ -1,13 +1,16 @@
 # A practical route to a high-quality Hong Kong map
 
-Research checked on November 14, 2026. The visual target is the user's installed
-Route Twisk RWE / Repack Test. This document defines a production method; it does
-not approve the current Kam Tin build as meeting that target.
+The Lands Department 3D Visualisation Map is the accepted scenery baseline,
+recorded on December 10, 2026. The installed Hong Kong Full Map and Route Twisk
+RWE / Repack Test guide further refinement. The current conversion and rebuild
+commands are documented in [LANDSD_BASELINE.md](LANDSD_BASELINE.md). The source
+research below was checked on November 14, 2026.
 
 Build a geographically accurate base from government data, then author the road
-and objects seen from the driver's seat. Use separate 1:1 regional tracks with a
-shared asset library. Prove the result on the 431 m section between Kam Tin test
-points 1 and 2 before applying the method to the remaining 3.445 km loop.
+and objects seen from the driver's seat. Author regional tiles in a shared
+coordinate frame and assemble them in the single `hk_full_hong_kong` track.
+The current LandsD conversion begins in Kowloon. The 431 m section between
+Kam Tin test points 1 and 2 remains an additional road-authoring sample.
 
 ## Why the current approach falls short
 

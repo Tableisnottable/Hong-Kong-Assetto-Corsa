@@ -1,0 +1,338 @@
+"""Build photographed LandsD ground and joined road collision in the full-map frame."""
+import argparse
+from dataclasses import replace
+import json
+from pathlib import Path
+import struct
+from tempfile import TemporaryDirectory
+
+import numpy as np
+from PIL import Image
+from scipy.ndimage import gaussian_filter, gaussian_filter1d
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import dijkstra
+from scipy.spatial import cKDTree
+import shapely as geo
+from shapely.affinity import translate
+from shapely.geometry import box, mapping
+
+from build_hong_kong_tracks import MASTER, Terrain, surfaces
+from collect_build_data import ROOT, digest
+from kn5_test_writer import export_arrays, mesh_blob
+from package_hong_kong_map import ORIGIN, publish, regional_inputs, surface_texture_updates
+from prepare_building_review import ORIGIN as IMPORT_ORIGIN, model_primitives
+from prepare_route_scenery import dds_mips
+from research_quality_sources import save
+from verify_track import scan
+
+
+OUTPUT = ROOT / "gis/landsd_surfaces"
+
+
+def native_dtm_height(terrain, xy):
+    """Bilinear heights from the retained 5 m raster's pixel centres."""
+    step = np.array([terrain.cell, -terrain.cell])
+    origin = np.array([terrain.x, terrain.y])
+    pixel = (np.atleast_2d(xy) - origin) / step
+    lower = np.floor(pixel)
+    u, v = (pixel - lower).T
+    a, b, c, d = (terrain.grid(origin + (lower + offset) * step)
+                  for offset in ([0, 0], [1, 0], [0, 1], [1, 1]))
+    return a * (1-u) * (1-v) + b * u * (1-v) + c * (1-u) * v + d * u * v
+
+
+def road_profile_samples(lines, terrain):
+    points, elevations = [], []
+    for _, line, _ in lines:
+        stations = np.linspace(0, line.length, max(2, int(np.ceil(line.length / 2.)) + 1))
+        xy = geo.get_coordinates(geo.line_interpolate_point(line, stations))
+        z = native_dtm_height(terrain, xy)
+        valid = np.isfinite(z)
+        if not valid.all():
+            raise ValueError("Detailed road profile crosses missing 5 m terrain data")
+        z = gaussian_filter1d(z, max(.5, 4. / (stations[1] - stations[0])), mode="nearest")
+        # Raster slopes beside retaining walls need a continuous vehicle profile.
+        # Bound each direction to a 25% longitudinal grade before junction blending.
+        change = np.diff(stations) * .25
+        for i in range(1, len(z)):
+            z[i] = np.clip(z[i], z[i-1] - change[i-1], z[i-1] + change[i-1])
+        for i in range(len(z) - 2, -1, -1):
+            z[i] = np.clip(z[i], z[i+1] - change[i], z[i+1] + change[i])
+        points.append(xy)
+        elevations.append(z)
+    if not points:
+        raise ValueError("No supported roads in the detailed source footprint")
+    return cKDTree(np.concatenate(points)), np.concatenate(elevations)
+
+
+class RoadHeightfield:
+    """A shared 2 m road grid keeps clipped junctions and lane edges continuous."""
+
+    def __init__(self, lines, terrain, coverage, roads):
+        tree, elevations = road_profile_samples(lines, terrain)
+        west, south, east, north = coverage.bounds
+        self.origin = np.floor([west, south]) - 2.
+        x = np.arange(self.origin[0], east + 4., 2.)
+        y = np.arange(self.origin[1], north + 4., 2.)
+        xx, yy = np.meshgrid(x, y)
+        xy = np.column_stack((xx.ravel(), yy.ravel()))
+        distance, indices = tree.query(xy, k=min(12, len(elevations)))
+        if indices.ndim == 1:
+            distance, indices = distance[:, None], indices[:, None]
+        weights = 1. / (distance * distance + 9.)
+        heights = (elevations[indices] * weights).sum(axis=1) / weights.sum(axis=1)
+        heights = gaussian_filter(heights.reshape(xx.shape), 1.5).ravel()
+        corridor = roads.buffer(10.)
+        geo.prepare(corridor)
+        selected = geo.intersects(corridor, geo.points(xy))
+        ids = np.full(xx.size, -1, dtype=int)
+        ids[selected] = np.arange(int(selected.sum()))
+        grid_ids = ids.reshape(xx.shape)
+        graph_a, graph_b, costs = [], [], []
+        for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
+            rows = slice(0, len(y) - dr)
+            cols = slice(max(0, -dc), len(x) - max(0, dc))
+            a = grid_ids[rows, cols].ravel()
+            b = grid_ids[slice(dr, len(y)), slice(max(0, dc), len(x) - max(0, -dc))].ravel()
+            valid = (a >= 0) & (b >= 0)
+            graph_a.extend((a[valid], b[valid]))
+            graph_b.extend((b[valid], a[valid]))
+            costs.extend((np.full(int(valid.sum()), np.hypot(dr, dc) * 2. * .25),) * 2)
+        count = int(selected.sum())
+        a, b, cost = np.concatenate(graph_a), np.concatenate(graph_b), np.concatenate(costs)
+        selected_z = heights[selected]
+
+        def envelope(values):
+            base = float(values.min())
+            graph = coo_matrix((np.r_[cost, values - base],
+                                (np.r_[a, np.full(count, count)], np.r_[b, np.arange(count)])),
+                               shape=(count + 1, count + 1)).tocsr()
+            return dijkstra(graph, directed=True, indices=count)[:count] + base
+
+        heights[selected] = (envelope(selected_z) - envelope(-selected_z)) / 2.
+        edge = geo.distance(geo.points(xy), coverage.boundary)
+        blend = np.clip(edge / 35., 0., 1.)
+        blend = blend * blend * (3 - 2 * blend)
+        baseline = terrain.height(xy)
+        heights = np.where(np.isfinite(baseline), baseline + (heights - baseline) * blend, heights)
+        self.z = heights.reshape(xx.shape)
+        lower = np.column_stack((xx[:-1, :-1].ravel(), yy[:-1, :-1].ravel()))
+        corners = lower[:, None] + np.array([[0, 0], [2, 0], [2, 2], [0, 2]])
+        points = corners[:, [[0, 1, 2], [0, 2, 3]]].reshape(-1, 3, 2)
+        local = points - ORIGIN
+        xyz = np.stack((local[:, :, 0], self.height(points.reshape(-1, 2)).reshape(-1, 3), -local[:, :, 1]), axis=2)
+        self.triangles = np.concatenate((xyz, np.zeros_like(xyz), xyz[:, :, [0, 2]] / 3.), axis=2)
+
+    def height(self, xy):
+        pixel = (np.asarray(xy) - self.origin) / 2.
+        lower = np.floor(pixel).astype(int)
+        lower[:, 0] = np.clip(lower[:, 0], 0, self.z.shape[1] - 2)
+        lower[:, 1] = np.clip(lower[:, 1], 0, self.z.shape[0] - 2)
+        u, v = np.clip(pixel - lower, 0., 1.).T
+        c, r = lower.T
+        a, b, c_z, d = self.z[r, c], self.z[r, c+1], self.z[r+1, c], self.z[r+1, c+1]
+        return np.where(u >= v, a * (1-u) + b * (u-v) + d * v,
+                        a * (1-v) + d * u + c_z * (v-u))
+
+
+def clip_attributes(triangles, polygon, *, inside):
+    """Clip triangles in game X/Z, interpolating every vertex attribute at cuts."""
+    triangles = np.asarray(triangles, dtype=float)
+    if not len(triangles):
+        return triangles
+    projected = triangles[:, :, [0, 2]]
+    polygons = geo.polygons(projected)
+    geo.prepare(polygon)
+    intersects = geo.intersects(polygon, polygons)
+    covered = geo.covers(polygon, polygons)
+    untouched = triangles[covered if inside else ~intersects]
+    partial = intersects & ~covered & (geo.area(polygons) > 1e-10)
+    originals = triangles[partial]
+    if not len(originals):
+        return untouched
+    fragments = (geo.intersection(polygons[partial], polygon) if inside
+                 else geo.difference(polygons[partial], polygon))
+    pieces, parent = geo.get_parts(geo.constrained_delaunay_triangles(fragments), return_index=True)
+    if not len(pieces):
+        return untouched
+    xy = geo.get_coordinates(pieces).reshape(-1, 4, 2)[:, :3]
+    source = originals[parent]
+    a = source[:, 0, [0, 2]]
+    edges = np.stack((source[:, 1, [0, 2]] - a, source[:, 2, [0, 2]] - a), axis=2)
+    weights = np.linalg.solve(edges, (xy - a[:, None]).transpose(0, 2, 1)).transpose(0, 2, 1)
+    result = (source[:, :1] + weights[:, :, :1] * (source[:, 1:2] - source[:, :1])
+              + weights[:, :, 1:] * (source[:, 2:3] - source[:, :1]))
+    original_cross = np.cross(source[:, 1, :3] - source[:, 0, :3], source[:, 2, :3] - source[:, 0, :3])
+    result_cross = np.cross(result[:, 1, :3] - result[:, 0, :3], result[:, 2, :3] - result[:, 0, :3])
+    flip = (original_cross * result_cross).sum(axis=1) < 0
+    result[flip] = result[flip][:, [0, 2, 1]]
+    return np.concatenate((untouched, result))
+
+
+def crop_regional_surfaces(model, global_mask, offset):
+    """Replace only road, ground and water triangles inside the detailed footprint."""
+    mask = translate(global_mask, xoff=-float(offset[0]), yoff=-float(offset[2]))
+    children = []
+    changed = 0
+    for node in model.root.children:
+        if node.kind != 2 or not node.name.startswith(("1ROAD", "1GRASS", "WATER")):
+            children.append(node)
+            continue
+        count_offset = node.vertex_offset + node.vertex_count * node.vertex_stride
+        indices = np.frombuffer(node.payload, dtype="<u2", count=node.index_count,
+                                offset=count_offset + 4).reshape(-1, 3)
+        attributes = node.vertices[:, :8][indices]
+        polygons = geo.polygons(attributes[:, :, [0, 2]])
+        if not geo.intersects(polygons, mask).any():
+            children.append(node)
+            continue
+        clipped = clip_attributes(attributes, mask, inside=False).astype("<f4")
+        changed += 1
+        cast, visible, _ = struct.unpack_from("3B", node.payload)
+        lodout = struct.unpack_from("<f", node.payload, len(node.payload) - 21)[0]
+        for start in range(0, len(clipped), 5000):
+            part = clipped[start:start + 5000].reshape(-1, 8)
+            faces = np.arange(len(part), dtype=np.int32).reshape(-1, 3)
+            name = f"{node.name}_LANDSD_CUT_{start // 5000}"
+            blob = mesh_blob(name, part, faces, node.material_id, bool(cast), bool(visible), lodout)
+            # A serialized static node has kind, length-prefixed name, child count and active byte.
+            payload = bytearray(blob[13 + len(name.encode("utf-8")):])
+            vertex_count = struct.unpack_from("<I", payload, 3)[0]
+            index_count = struct.unpack_from("<I", payload, 7 + vertex_count * 44)[0]
+            children.append(replace(node, name=name, payload=payload, vertex_count=vertex_count,
+                                    vertex_offset=7, index_count=index_count, children=[]))
+    model.root.children = children
+    return changed
+
+
+def triangle_mesh(name, attributes, material, lodout=8000.):
+    attributes = np.asarray(attributes, dtype="<f4").reshape(-1, 8)
+    faces = np.arange(len(attributes), dtype=np.int32).reshape(-1, 3)
+    xyz = attributes[faces, :3].astype(float)
+    normals = np.cross(xyz[:, 1] - xyz[:, 0], xyz[:, 2] - xyz[:, 0])
+    flip = normals[:, 1] < 0
+    faces[flip] = faces[flip][:, [0, 2, 1]]
+    normals[flip] *= -1
+    lengths = np.linalg.norm(normals, axis=1)
+    valid = lengths > 2e-8
+    if name.startswith("1ROAD"):
+        # Float32 clipping can collapse a projected sliver into a vertical face.
+        valid &= normals[:, 1] > 1e-6
+    faces = faces[valid]
+    attributes[faces.ravel(), 3:6] = np.repeat(normals[valid] / lengths[valid, None], 3, axis=0)
+    return name, attributes, faces, material, False, True, lodout
+
+
+def build(source, rows, output):
+    output.mkdir()
+    prepared = json.loads((source / "prepared_sources.json").read_text(encoding="utf-8"))
+    extents = [geo.Polygon(tile["bounds_epsg2326"]) for tile in prepared["tiles"]]
+    coverage = geo.union_all(extents, grid_size=.002)
+    global_mask = geo.transform(coverage, lambda xy: (xy - ORIGIN) * [1, -1])
+    terrain = Terrain(MASTER / "hk_terrain_5m.npz")
+    affected = [row for row in rows if box(*row["bounds"]).intersects(coverage)]
+    road_shapes, road_lines = [], []
+    for row in affected:
+        region_id = row["id"].replace("hk_full_", "HK_").upper()
+        data = json.loads((MASTER / "regions" / region_id / "roads_grid.json").read_text(encoding="utf-8"))
+        road, lines, _ = surfaces(data["roads"], box(*row["bounds"]))
+        road_shapes.append(road)
+        road_lines.extend(item for item in lines if item[1].intersects(coverage.buffer(40.)))
+    roads = geo.union_all(road_shapes).intersection(coverage.buffer(40.))
+    global_roads = geo.transform(roads, lambda xy: (xy - ORIGIN) * [1, -1])
+    profile = RoadHeightfield(road_lines, terrain, coverage, roads)
+    asphalt = output / "hk_asphalt.dds"
+    asphalt.write_bytes(surface_texture_updates()[asphalt.name])
+    road_triangles = []
+    models = []
+    for tile in prepared["tiles"]:
+        folder = ROOT / tile["folder"]
+        paths = sorted(folder.glob("TERRAIN*/*/*.gltf"))
+        if len(paths) != 1:
+            raise ValueError(f"Expected one native terrain model in {folder}")
+        path = paths[0]
+        meshes, materials, textures = [], [("ASPHALT", asphalt.name)], [(asphalt.name, asphalt)]
+        source_hashes = {path.name: digest(path)}
+        for index, part in enumerate(model_primitives(path)):
+            vertices = part["vertices"] + IMPORT_ORIGIN
+            xy = vertices[:, :2]
+            baseline = terrain.height(xy)
+            distance = geo.distance(geo.points(xy), coverage.boundary)
+            weight = np.clip(distance / 35., 0., 1.)
+            weight = weight * weight * (3 - 2 * weight)
+            vertices[:, 2] = np.where(np.isfinite(baseline), baseline + (vertices[:, 2] - baseline) * weight,
+                                      vertices[:, 2])
+            fitted = profile.height(xy)
+            margin = geo.distance(geo.points(xy), roads)
+            roadside_blend = np.clip(1. - margin / 8., 0., 1.)
+            roadside_blend = roadside_blend * roadside_blend * (3 - 2 * roadside_blend)
+            vertices[:, 2] += (fitted - vertices[:, 2]) * roadside_blend
+            local = (vertices - np.r_[ORIGIN, 0.])[:, [0, 2, 1]] * [1, 1, -1]
+            attributes = np.column_stack((local, np.zeros_like(local), part["uv"] * [1, -1] + [0, 1]))
+            native = attributes[part["faces"]]
+            mask = geo.transform(geo.Polygon(tile["bounds_epsg2326"]), lambda pts: (pts - ORIGIN) * [1, -1])
+            native = clip_attributes(native, mask, inside=True)
+            # Force every perimeter vertex onto the adjoining regional surface.
+            points = native[:, :, [0, 2]].reshape(-1, 2)
+            edge = geo.distance(geo.points(points), global_mask.boundary) < .005
+            heights = terrain.height(points * [1, -1] + ORIGIN)
+            flat = native.reshape(-1, 8)
+            flat[edge & np.isfinite(heights), 1] = heights[edge & np.isfinite(heights)]
+            paved = clip_attributes(clip_attributes(profile.triangles, mask, inside=True), global_roads, inside=True)
+            ground = clip_attributes(native, global_roads, inside=False)
+            ground_xy = ground[:, :, [0, 2]].reshape(-1, 2) * [1, -1] + ORIGIN
+            kerb_edge = geo.distance(geo.points(ground_xy), roads) < .005
+            ground.reshape(-1, 8)[kerb_edge, 1] = profile.height(ground_xy[kerb_edge])
+            paved[:, :, 6:8] = paved[:, :, [0, 2]] / 3.
+            road_mesh = triangle_mesh(f"1ROAD_LANDSD_{tile['sheet']}_{index}", paved, "ASPHALT")
+            meshes.append(road_mesh)
+            road_triangles.append(road_mesh[1][road_mesh[2], :3].astype(float))
+            texture = output / f"terrain_{tile['sheet']}_{index}.dds"
+            with Image.open(part["image"]) as image:
+                image = image.convert("RGB").resize((2048, 2048), Image.Resampling.LANCZOS)
+                dds_mips(image, texture)
+            source_hashes[part["image"].name] = digest(part["image"])
+            material = f"LANDSD_GROUND_{tile['sheet']}_{index}"
+            materials.append((material, texture.name))
+            textures.append((texture.name, texture))
+            meshes.append(triangle_mesh(f"1GRASS_LANDSD_{tile['sheet']}_{index}", ground, material))
+        model_path = output / f"landsd_surface_{tile['sheet']}.kn5"
+        export_arrays(model_path, meshes, materials, textures, [], root_name="LANDSD_" + tile["sheet"])
+        checks = scan(model_path, require_spawns=False)
+        if not checks["passed"]:
+            raise ValueError(checks["errors"])
+        models.append({"model": model_path.name, "sha256": digest(model_path), "bytes": model_path.stat().st_size,
+                       "triangles": checks["triangles"], "mesh_nodes": checks["mesh_nodes"],
+                       "sheet": tile["sheet"], "archive_sha256": tile["archive_sha256"],
+                       "source_hashes": source_hashes})
+        print(f"Verified detailed road/ground {tile['sheet']}: {checks['triangles']} triangles", flush=True)
+    road_triangles = np.concatenate(road_triangles)
+    np.savez_compressed(output / "road_collision.npz", triangles=road_triangles)
+    summary = {"origin_epsg2326": ORIGIN.tolist(), "replacement_mask_game_xz": mapping(global_mask),
+               "affected_regions": {row["id"]: digest(row["model"]) for row in affected}, "models": models,
+               "road_triangles": len(road_triangles), "transition_width_m": 35,
+               "road_profile": "Smoothed 5 m LandsD DTM centreline profiles, blended at junctions and source edges",
+               "runtime_test": "pending in-game driving"}
+    save(output / "prepared.json", summary)
+    save(output / "hk_full_manifest.json", {"track": "landsd_surfaces", "files": {
+        p.relative_to(output).as_posix(): digest(p) for p in sorted(output.rglob("*")) if p.is_file()}})
+    return summary
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, default=ROOT / "source/full_map_visualisation")
+    parser.add_argument("--source-root", type=Path, default=ROOT / "release_full_hk/content/tracks")
+    parser.add_argument("--output", type=Path, default=OUTPUT)
+    args = parser.parse_args()
+    rows = regional_inputs(args.source_root)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=args.output.parent, prefix=".landsd_surfaces_") as temporary:
+        staged = Path(temporary) / "surfaces"
+        summary = build(args.source, rows, staged)
+        publish(staged, args.output)
+    print(json.dumps({key: value for key, value in summary.items() if key != "models"}, indent=2))
+
+
+if __name__ == "__main__":
+    main()
