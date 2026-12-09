@@ -18,9 +18,11 @@ It exports BC1/DXT1 textures with complete mip chains and a 1,024-pixel
 building-texture limit. Scenery outside these sheets continues through the
 existing territory-wide regional models.
 
-The initial building pass accepts 4,182 official models across the cached
-Kowloon and Kam Tin sources. It textures 349 of them, including 323 in the
-Kowloon region. Alignment conflicts are recorded in the preparation report.
+The building pass accepts 5,435 official models across the cached
+Kowloon and Kam Tin sources. It textures 886 of them, including 860 in the
+Kowloon region, and replaces 2,374 OSM footprints. Connected official pieces
+are matched collectively, and projected triangles preserve courtyards during
+road-clearance checks. Alignment conflicts are recorded in the preparation report.
 Official buildings can represent several parts of one mapped OSM footprint,
 so these counts describe source models.
 
@@ -32,6 +34,11 @@ Lands Department 5 m terrain raster and the mapped at-grade road network.
 The grid supplies a common surface through junctions and road edges.
 An eight-metre roadside blend joins the photographed ground to that surface.
 A 35 m transition band connects it to the surrounding regional terrain.
+The replacement footprint extends by approximately 0.373 km² where the old
+terrain has excessive road grades. Those extensions use the shared road grid
+and the regional ground texture. The builder selects moderate-grade boundary
+anchors, constrains the road grid between them, and fits elevations again at
+the exact float32 positions exported to the game.
 
 The packager removes the superseded road and ground triangles in the detailed
 footprint, adds the new collision, and fits all three Practice start positions
@@ -79,6 +86,29 @@ preparation retains per-source checkpoints under `gis/landsd_scenery_work`
 for retries, with source hashes and conversion settings checked before reuse.
 
 ## Acceptance checks
+
+The December 10 local road conversion contains 120,858 road triangles.
+All 13,683 lane-support probes pass. All 822 outer-boundary probes pass,
+with a maximum height difference below 0.1 mm and a maximum coordinate snap
+below 0.5 mm for float32 polygon cuts. No road triangles exceed 25 degrees.
+The interior maximum is approximately 17.55 degrees. These checks cover the
+converted Kowloon area and its transition extensions.
+
+The native roadside layer contains 2,334,012 triangles, 1,957 mesh nodes
+and 250 mipmapped textures. Its embedded GPU texture payload is approximately
+489 MiB. Three source primitives were excluded for unsupported material data.
+The conversion still shows angular scanned trees, stretched ground objects
+and plain fallback buildings in driver-height Blender previews. Authoring
+street-level vegetation, walls, kerbs and lighting remains open.
+
+The latest 61-model combined package contains about 20.37 million triangles
+and 3.51 GB of KN5 data. All 76 installed manifest entries passed hash checks.
+It reached Assetto Corsa's physics engine and received session information
+in approximately 33.8 seconds with CSP 0.2.11. Blender was also rendering
+during that launch, so repeat the timing under benchmark conditions.
+The installation and launch checks are retained
+in the [verification report](reports/landsd_baseline_verification.json).
+On-screen driving and actual frame-rate measurements remain pending.
 
 Select **Hong Kong 1:1 - Full Territory** in solo Practice with one car and
 a pit start. Test starting, steering, braking, junction turns, the two source

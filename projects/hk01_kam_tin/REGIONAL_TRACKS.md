@@ -57,8 +57,10 @@ loads the regional model files together in one track session.
 - Offline checks cover KN5 structure, collision support at the Kowloon spawn,
   and the installed file hashes. A live session loaded after repairing the
   model-list INI format. Cross-region driving and frame-time benchmarking
-  remain open. The in-game visual review shows overbright building and ground
-  surfaces that need material and lighting work.
+  remain open. The latest LandsD pass adds textured façades, photographed
+  terrain, vegetation and infrastructure around the Kowloon start.
+  The local lane-support, road-grade and boundary-height checks pass. See the
+  [LandsD baseline](LANDSD_BASELINE.md) for its current acceptance results.
 
 Assetto Corsa needs model-list entries in the form `FILE=model.kn5`,
 `POSITION=0,0,0` and `ROTATION=0,0,0`. The packager writes this format and a
@@ -67,13 +69,11 @@ equals sign, causing missing model keys and the damaged-layout launch error.
 
 ## Official building geometry
 
-The December 9 local integration accepted 3,990 of 5,382 cached official
-models, replacing 1,523 OSM blockout footprints. It adds 612 native models
-around Ho Man Tin and 3,378 around Kam Tin. The report records 1,192 partial
-OSM overlaps and 200 road-alignment conflicts for review. The combined
-package contains 57 model files totalling about 2.0 GB with photographed
-surfaces. All 70 package files passed their installed hash checks.
-[Integration report](reports/official_buildings_integration.json)
+The December 10 integration imports cached official geometry and source
+textures around Ho Man Tin and Kam Tin. The combined package includes the
+55 regional models, official building layers, two photographed surface
+models and native roadside scenery. The source and installed verification
+results are recorded in the [LandsD baseline](LANDSD_BASELINE.md).
 
 The building pass imports the Lands Department 3D Visualisation Map's
 `BUILDING` objects. Native positions, heights and complete triangle geometry
@@ -99,11 +99,11 @@ folder containing `nontextured_models_<sheet>/BUILDING/<model>/<model>.gltf`.
 Repeat the option to include several collections. The regional source folder
 can be set with `--source-root` on both build commands.
 
-An OSM building is replaced as a whole when the official model covers at
-least 60% of its footprint. Partial overlaps, road alignment conflicts,
+An OSM building is replaced as a whole when connected official pieces
+collectively cover at least 60% of its footprint. Actual projected triangles
+retain open courtyards and gaps when checking road overlap. Partial overlaps, road alignment conflicts,
 region-boundary cases and unsupported source materials are recorded for
-review in `gis/official_buildings/prepared.json`. Those checks use convex
-footprints, which can conservatively flag courtyards and overhangs.
+review in `gis/official_buildings/prepared.json`.
 Accepted official models and remaining footprint buildings are exported as
 regional scenery layers inside the same combined track. The packager checks
 that each layer matches the exact regional source model used to prepare it.

@@ -8,7 +8,8 @@ and 31 route records for future authoring.
 The **Lands Department 3D Visualisation Map** is the accepted scenery baseline.
 The first textured conversion covers two adjoining Kowloon sheets around the
 starting area, with source façades, photographed ground and terrain-fitted
-road collision. The conversion also prepares vegetation and roadside objects.
+road collision. Native vegetation, infrastructure and roadside objects are
+included in the combined local build.
 [LandsD baseline and build instructions](projects/hk01_kam_tin/LANDSD_BASELINE.md)
 
 ## Build and drive / 安裝及試玩
@@ -27,18 +28,21 @@ road collision. The conversion also prepares vegetation and roadside objects.
 The 55 regional road and ground models use photographed, mipmapped asphalt
 and terrain textures at their source physical scales. Bridges, tunnels, some
 road connections, detailed roadside scenery and verified driving-test routes
-still need authoring. Offline model checks pass, and a live session loaded
-after the model-list formatting repair. The in-game view shows overbright
-building and terrain surfaces that need lighting work. Complete-route driving
-and performance benchmarking remain open.
+still need authoring. The detailed-area lane-support and boundary-height
+checks pass. The latest road conversion extends the detailed-area joins to
+moderate-grade terrain and passes its local slope check. The December 10 combined build reached the
+physics engine in about 33.8 seconds while a Blender preview was rendering.
+Actual driving, visual comparison and
+performance benchmarking remain open.
 
 An optional Lands Department building pass replaces matching blockout
 buildings with complete official 3D geometry in areas covered by the local
 source downloads. It retains native building elevations and records source
-hashes and alignment exceptions. A reviewed selection of 26 Kam Tin buildings
-also uses retained source façade atlases. Most buildings still have plain
-source-grey materials, and street-level details such as kerbs, railings, lamps,
-hydrants and trees need further authoring.
+hashes and alignment exceptions. The first textured Kowloon conversion and
+the reviewed Kam Tin models use retained source façade and roof atlases.
+Scenery outside the converted source areas uses the existing regional
+building layers. Plain fallback buildings, angular scanned vegetation,
+stretched source meshes and street lighting still need refinement.
 [Build the official building pass](projects/hk01_kam_tin/REGIONAL_TRACKS.md#official-building-geometry)
 
 The detailed **431 m section between Kam Tin checkpoints 1 and 2** has its

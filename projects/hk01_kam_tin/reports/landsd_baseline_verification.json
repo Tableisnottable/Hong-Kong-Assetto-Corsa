@@ -1,0 +1,72 @@
+{
+  "track": "hk_full_hong_kong",
+  "installed_files_verified": 76,
+  "model_list_references_verified": 61,
+  "model_list_valid": true,
+  "installed_surface_models_match_prepared": true,
+  "detailed_road_lane_probes": 13683,
+  "unsupported_lane_probes": 0,
+  "unsupported_samples": [],
+  "detailed_road_triangles": 120858,
+  "interior_max_road_slope_degrees": 17.545116684560917,
+  "transition_road_triangles_above_25_degrees": 0,
+  "road_triangles_above_25_degrees": 0,
+  "outer_boundary_seams": {
+    "probes": 822,
+    "failed_probes": 0,
+    "failures": [],
+    "maximum_height_difference_m": 8.760358003456759e-05,
+    "maximum_float32_xy_snap_m": 0.0004535783908024275,
+    "tolerance_m": 0.03,
+    "passed": true
+  },
+  "supported_road_height_range_m": [
+    4.999999740126437,
+    108.60121743990757
+  ],
+  "surface_preparation_sha256": "9aa7c51455249db3da803370f685d6c8f33bece1afd1280a3b11b8369d7df0db",
+  "file_integrity_passed": true,
+  "road_geometry_passed": true,
+  "passed": true,
+  "runtime_driving_and_fps": "pending separate in-game test",
+  "build": {
+    "version": "0.3.1-single-map-photographed-surfaces-official-buildings-landsd-surfaces-scenery",
+    "region_count": 55,
+    "triangles": 20373841,
+    "model_bytes": 3507730773,
+    "official_buildings": {
+      "source_models": 6326,
+      "official_buildings": 5435,
+      "osm_footprints_replaced": 2374,
+      "official_triangles": 1518274,
+      "skip_reasons": {
+        "flat_or_tiny_source_geometry": 1,
+        "road_alignment_needs_review": 203,
+        "partial_osm_building_overlap": 364
+      },
+      "textured_buildings": 886
+    },
+    "landsd_scenery": {
+      "triangles": 2334012,
+      "mesh_nodes": 1957,
+      "texture_gpu_payload_bytes": 512485904
+    }
+  },
+  "automated_regression_tests_passed": 30,
+  "launch": {
+    "physics_engine_started": true,
+    "session_info_received": true,
+    "initialization_seconds": 33.7909686,
+    "csp_version": "0.2.11",
+    "log_sha256": "921e89d69febd4a62cd0aab8cdd76571dfccc8e7d9038f3c7f67dc5ccd326bbd",
+    "visual_driving_fps": "Pending on-screen test. Desktop locked during verification."
+  },
+  "previews": {
+    "renderer": "Blender 5.1 Cycles, 16 samples, independent preview lighting",
+    "files": {
+      "01_driver_height.png": "d5570d2bfe5f8356c80f547fe4c4a62a2f636e5da1c0f0e9fff323363096206f",
+      "02_source_area.png": "32e9fc5db724595cae3ab8c8861a9761ea8d88ef21e8583d1ab31bc853537adb"
+    },
+    "review": "Textured buildings, source ground and roadside layers visible. Plain fallback buildings, angular vegetation and stretched scanned meshes remain."
+  }
+}

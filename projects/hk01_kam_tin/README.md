@@ -1,4 +1,13 @@
-# Hong Kong 1:1 — regional Assetto Corsa project
+# Hong Kong 1:1 Assetto Corsa project
+
+The current delivery is **Hong Kong 1:1 - Full Territory**, one combined
+Practice track assembled from 55 regional models. The accepted scenery base
+is the Lands Department 3D Visualisation Map. Two adjoining Kowloon sheets
+around the start have source façades, photographed terrain, road collision,
+vegetation and roadside objects. See the [current build guide](REGIONAL_TRACKS.md)
+and [LandsD baseline](LANDSD_BASELINE.md) for setup and verification results.
+
+## Earlier authoring stages
 
 The November 23 [building-shape review](BUILDING_REVIEW.md) adds a separate
 Blender authoring scene for checkpoint 1–2, clean/vertex-colour model support,
@@ -67,7 +76,9 @@ Road reference strips overlap at junctions and are not collision geometry. Grade
 
 ## Regional release approach
 
-The delivery plan is **separate selectable regional tracks at real scale**, built from shared master geographic data. There is no assumed seamless travel between tracks and no assumed whole-city streaming system. A 1 km authoring tile is an editing/export organisation unit, not proof that the game streams that tile.
+Regional models share metre-scale geographic coordinates and are assembled
+inside **one selectable free-roam track**. A 1 km authoring tile organises
+editing and export. The combined track loads its model list together.
 
 Start with HK01. Build and validate a short connected public-road loop first; then extend to the rest of the region. Expand outward toward Yuen Long, Route Twisk/Tsuen Wan, and the wider New Territories once the first region meets the quality and performance gates. Dense urban Kowloon, Hong Kong Island, major interchanges and harbour crossings need their own production passes.
 
