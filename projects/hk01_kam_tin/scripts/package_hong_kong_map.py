@@ -308,6 +308,16 @@ def detailed_surface_inputs(folder, rows):
     return prepared | {"mask": shape(prepared["replacement_mask_game_xz"]), "road_triangles": triangles}
 
 
+def scenery_road_reference(surface_folder):
+    prepared = json.loads((surface_folder / "prepared.json").read_text(encoding="utf-8"))
+    return {"origin_epsg2326": prepared["origin_epsg2326"],
+            "replacement_mask_game_xz": prepared["replacement_mask_game_xz"],
+            "roads_grid_sha256": {region: digest(ROOT / "gis/hong_kong_master/regions" /
+                region.replace("hk_full_", "HK_").upper() / "roads_grid.json")
+                for region in sorted(prepared["affected_regions"])},
+            "clearance_terrain_sha256": digest(ROOT / "gis/hong_kong_master/hk_terrain_5m.npz")}
+
+
 def build(rows, output, official_folder=None, photographed_surfaces=False, surface_folder=None, scenery_folder=None):
     official = official_inputs(official_folder, rows)
     replacements = {row["region"]: row for row in official["models"]} if official else {}
@@ -317,8 +327,8 @@ def build(rows, output, official_folder=None, photographed_surfaces=False, surfa
         verify_manifest(scenery_folder)
         scenery = json.loads((scenery_folder / "scenery_report.json").read_text(encoding="utf-8"))
         if (not detailed or scenery["origin_epsg2326"] != ORIGIN.tolist()
-                or scenery["surface_dependency_sha256"] != digest(surface_folder / "prepared.json")):
-            raise ValueError("Rebuild roadside scenery against the selected detailed surfaces")
+                or scenery.get("road_reference") != scenery_road_reference(surface_folder)):
+            raise ValueError("Rebuild roadside scenery against the selected road footprint and clearance terrain")
         path = scenery_folder / scenery["model"]
         if path.parent.resolve() != scenery_folder.resolve() or digest(path) != scenery["kn5_sha256"]:
             raise ValueError("Invalid roadside scenery model path/hash")

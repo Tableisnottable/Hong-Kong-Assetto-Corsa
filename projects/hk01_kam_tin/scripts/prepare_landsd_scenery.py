@@ -9,10 +9,11 @@ import subprocess
 import numpy as np
 from PIL import Image
 import shapely as geo
+from shapely.geometry import shape
 
-from build_hong_kong_tracks import MASTER, Terrain
+from build_hong_kong_tracks import MASTER, Terrain, surfaces as road_surfaces
 from collect_build_data import ROOT, digest
-from package_hong_kong_map import ORIGIN, publish, verify_manifest
+from package_hong_kong_map import ORIGIN, publish, scenery_road_reference, verify_manifest
 from prepare_building_review import ORIGIN as IMPORT_ORIGIN, local_resource, model_primitives
 from prepare_route_scenery import dds_mips
 from research_quality_sources import save
@@ -31,10 +32,15 @@ def prepare(source, surfaces, output):
     (output / "textures").mkdir(exist_ok=True)
     (output / "checkpoints").mkdir(exist_ok=True)
     verify_manifest(surfaces)
-    dependency_hash = digest(surfaces / "prepared.json")
-    with np.load(surfaces / "road_collision.npz") as data:
-        road_triangles = data["triangles"]
-    road = geo.union_all(geo.polygons(road_triangles[:, :, [0, 2]]), grid_size=.002).simplify(.002).buffer(.35)
+    reference = scenery_road_reference(surfaces)
+    dependency_hash = hashlib.sha256(json.dumps(reference, sort_keys=True).encode()).hexdigest()
+    coverage = geo.transform(shape(reference["replacement_mask_game_xz"]), lambda xy: xy * [1, -1] + ORIGIN)
+    road_shapes = []
+    for region in reference["roads_grid_sha256"]:
+        path = MASTER / "regions" / region.replace("hk_full_", "HK_").upper() / "roads_grid.json"
+        records = json.loads(path.read_text(encoding="utf-8"))["roads"]
+        road_shapes.append(road_surfaces(records, coverage)[0])
+    road = geo.transform(geo.union_all(road_shapes), lambda xy: (xy - ORIGIN) * [1, -1]).buffer(.35)
     geo.prepare(road)
     terrain = Terrain(MASTER / "hk_terrain_5m.npz")
     sources = json.loads((source / "prepared_sources.json").read_text(encoding="utf-8"))
@@ -137,7 +143,7 @@ def prepare(source, surfaces, output):
     save(output / "prepared.json", {"origin_epsg2326": ORIGIN.tolist(), "meshes": meshes,
           "materials": list(materials.values()), "sources": source_records,
           "source_triangles": dict(statistics), "road_clearance_triangles_removed": dict(removed),
-          "rejected_primitives": rejected, "surface_dependency_sha256": digest(surfaces / "prepared.json"),
+          "rejected_primitives": rejected, "surface_dependency_sha256": dependency_hash, "road_reference": reference,
           "runtime_test": "pending in-game review"})
 
 
@@ -161,7 +167,9 @@ def main():
     summary = {key: value for key, value in checks.items() if key not in {"physical_mesh_hashes", "logical_nodes"}}
     summary["model"] = model.name
     summary["origin_epsg2326"] = ORIGIN.tolist()
-    summary["surface_dependency_sha256"] = digest(args.surfaces / "prepared.json")
+    prepared = json.loads((staged / "prepared.json").read_text(encoding="utf-8"))
+    summary["road_reference"] = prepared["road_reference"]
+    summary["surface_dependency_sha256"] = prepared["surface_dependency_sha256"]
     save(staged / "scenery_report.json", summary)
     save(staged / "hk_full_manifest.json", {"track": "landsd_scenery", "files": {
         p.relative_to(staged).as_posix(): digest(p) for p in sorted(staged.rglob("*"))
