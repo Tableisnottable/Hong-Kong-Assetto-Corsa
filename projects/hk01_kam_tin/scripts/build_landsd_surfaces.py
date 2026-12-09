@@ -29,6 +29,36 @@ from verify_track import scan
 OUTPUT = ROOT / "gis/landsd_surfaces"
 
 
+class BoundaryGradeConflict(ValueError):
+    def __init__(self, points):
+        super().__init__("Regional boundary anchors exceed the road grade constraint")
+        self.points = points
+
+
+def road_transition_coverage(coverage, roads, terrain):
+    """Move road joins away from steep coarse-terrain faces before fitting them."""
+    original = coverage
+    for _ in range(60):
+        crossing = roads.buffer(3.).intersection(coverage.boundary)
+        points = geo.get_coordinates(geo.segmentize(crossing, 1.))
+        if not len(points):
+            return coverage
+        offsets = np.array([[1, 0], [-1, 0], [0, 1], [0, -1]])
+        probes = points[:, None] + offsets
+        heights = terrain.height(probes.reshape(-1, 2)).reshape(-1, 4)
+        grades = np.hypot(heights[:, 0] - heights[:, 1], heights[:, 2] - heights[:, 3]) / 2.
+        if not np.isfinite(grades).all():
+            raise ValueError("Road transition crosses missing regional terrain")
+        bad = points[grades > .28]
+        if not len(bad):
+            return coverage
+        coverage = geo.union_all([coverage, geo.union_all(geo.buffer(geo.points(bad), 45., quad_segs=4))],
+                                 grid_size=.002)
+        if not original.buffer(1200.).covers(coverage):
+            raise ValueError("A road transition needs authoring beyond the local source collar")
+    raise ValueError("Could not find supported moderate-grade regional road joins")
+
+
 def native_dtm_height(terrain, xy):
     """Bilinear heights from the retained 5 m raster's pixel centres."""
     step = np.array([terrain.cell, -terrain.cell])
@@ -71,7 +101,7 @@ class RoadHeightfield:
     def __init__(self, lines, terrain, coverage, roads):
         tree, elevations = road_profile_samples(lines, terrain)
         west, south, east, north = coverage.bounds
-        self.origin = np.floor([west, south]) - 2.
+        self.origin = np.floor(np.array([west, south]) / 2.) * 2. - 2.
         x = np.arange(self.origin[0], east + 4., 2.)
         y = np.arange(self.origin[1], north + 4., 2.)
         xx, yy = np.meshgrid(x, y)
@@ -82,7 +112,8 @@ class RoadHeightfield:
         weights = 1. / (distance * distance + 9.)
         heights = (elevations[indices] * weights).sum(axis=1) / weights.sum(axis=1)
         heights = gaussian_filter(heights.reshape(xx.shape), 1.5).ravel()
-        corridor = roads.buffer(10.)
+        # Include all corners of every 2 m cell touched by the road polygon.
+        corridor = roads.buffer(4.)
         geo.prepare(corridor)
         selected = geo.intersects(corridor, geo.points(xy))
         ids = np.full(xx.size, -1, dtype=int)
@@ -102,10 +133,12 @@ class RoadHeightfield:
         a, b, cost = np.concatenate(graph_a), np.concatenate(graph_b), np.concatenate(costs)
         selected_z = heights[selected]
 
-        def envelope(values):
+        def envelope(values, sources=None):
+            sources = np.arange(count) if sources is None else sources
+            values = values[sources]
             base = float(values.min())
             graph = coo_matrix((np.r_[cost, values - base],
-                                (np.r_[a, np.full(count, count)], np.r_[b, np.arange(count)])),
+                                (np.r_[a, np.full(len(sources), count)], np.r_[b, sources])),
                                shape=(count + 1, count + 1)).tocsr()
             return dijkstra(graph, directed=True, indices=count)[:count] + base
 
@@ -115,6 +148,20 @@ class RoadHeightfield:
         blend = blend * blend * (3 - 2 * blend)
         baseline = terrain.height(xy)
         heights = np.where(np.isfinite(baseline), baseline + (heights - baseline) * blend, heights)
+        # Fix the regional joins while bounding gradients throughout the collar.
+        # The aligned 2 m grid subdivides the existing 20 m terrain exactly.
+        anchors = np.flatnonzero((edge[selected] < 4.)
+                                 & geo.intersects(roads.buffer(3.), geo.points(xy[selected])))
+        if len(anchors):
+            cost *= .32 / .25
+            anchor_heights = baseline[selected]
+            upper = envelope(anchor_heights, anchors)
+            lower = -envelope(-anchor_heights, anchors)
+            conflicts = lower[anchors] > upper[anchors] + .02
+            if conflicts.any():
+                raise BoundaryGradeConflict(xy[selected][anchors[conflicts]])
+            fitted = np.clip(heights[selected], lower, upper)
+            heights[selected] = (envelope(fitted) - envelope(-fitted)) / 2.
         self.z = heights.reshape(xx.shape)
         lower = np.column_stack((xx[:-1, :-1].ravel(), yy[:-1, :-1].ravel()))
         corners = lower[:, None] + np.array([[0, 0], [2, 0], [2, 2], [0, 2]])
@@ -223,24 +270,50 @@ def triangle_mesh(name, attributes, material, lodout=8000.):
     return name, attributes, faces, material, False, True, lodout
 
 
+def road_triangle_mesh(name, paved, profile):
+    """Fit elevations at the exact float32 positions the game will receive."""
+    paved = np.asarray(paved, dtype="<f4")
+    xy = paved[:, :, [0, 2]].reshape(-1, 2).astype(float) * [1, -1] + ORIGIN
+    paved.reshape(-1, 8)[:, 1] = profile.height(xy)
+    return triangle_mesh(name, paved, "ASPHALT")
+
+
 def build(source, rows, output):
     output.mkdir()
     prepared = json.loads((source / "prepared_sources.json").read_text(encoding="utf-8"))
     extents = [geo.Polygon(tile["bounds_epsg2326"]) for tile in prepared["tiles"]]
-    coverage = geo.union_all(extents, grid_size=.002)
-    global_mask = geo.transform(coverage, lambda xy: (xy - ORIGIN) * [1, -1])
+    source_coverage = geo.union_all(extents, grid_size=.002)
     terrain = Terrain(MASTER / "hk_terrain_5m.npz")
-    affected = [row for row in rows if box(*row["bounds"]).intersects(coverage)]
+    search = source_coverage.buffer(1400.).envelope
+    available = [row for row in rows if box(*row["bounds"]).intersects(search)]
     road_shapes, road_lines = [], []
-    for row in affected:
+    for row in available:
         region_id = row["id"].replace("hk_full_", "HK_").upper()
         data = json.loads((MASTER / "regions" / region_id / "roads_grid.json").read_text(encoding="utf-8"))
         road, lines, _ = surfaces(data["roads"], box(*row["bounds"]))
         road_shapes.append(road)
-        road_lines.extend(item for item in lines if item[1].intersects(coverage.buffer(40.)))
-    roads = geo.union_all(road_shapes).intersection(coverage.buffer(40.))
+        road_lines.extend(item for item in lines if item[1].intersects(search))
+    all_roads = geo.union_all(road_shapes).intersection(search)
+    coverage = road_transition_coverage(source_coverage, all_roads, terrain)
+    for attempt in range(20):
+        roads = all_roads.intersection(coverage.buffer(40.))
+        lines = [item for item in road_lines if item[1].intersects(coverage.buffer(40.))]
+        try:
+            profile = RoadHeightfield(lines, terrain, coverage, roads)
+            break
+        except BoundaryGradeConflict as error:
+            print(f"Extending {len(error.points)} conflicting road-join anchors, pass {attempt + 1}", flush=True)
+            coverage = geo.union_all([coverage, geo.union_all(geo.buffer(geo.points(error.points), 45., quad_segs=4))],
+                                     grid_size=.002)
+            coverage = road_transition_coverage(coverage, all_roads, terrain)
+            if not source_coverage.buffer(1200.).covers(coverage):
+                raise ValueError("Road anchor conflicts extend beyond the source collar") from error
+    else:
+        raise ValueError("Road boundary height constraints still conflict after collar expansion")
+    affected = [row for row in available if box(*row["bounds"]).intersects(coverage)]
+    global_mask = geo.transform(coverage, lambda xy: (xy - ORIGIN) * [1, -1])
+    source_mask = geo.transform(source_coverage, lambda xy: (xy - ORIGIN) * [1, -1])
     global_roads = geo.transform(roads, lambda xy: (xy - ORIGIN) * [1, -1])
-    profile = RoadHeightfield(road_lines, terrain, coverage, roads)
     asphalt = output / "hk_asphalt.dds"
     asphalt.write_bytes(surface_texture_updates()[asphalt.name])
     road_triangles = []
@@ -257,7 +330,7 @@ def build(source, rows, output):
             vertices = part["vertices"] + IMPORT_ORIGIN
             xy = vertices[:, :2]
             baseline = terrain.height(xy)
-            distance = geo.distance(geo.points(xy), coverage.boundary)
+            distance = geo.distance(geo.points(xy), source_coverage.boundary)
             weight = np.clip(distance / 35., 0., 1.)
             weight = weight * weight * (3 - 2 * weight)
             vertices[:, 2] = np.where(np.isfinite(baseline), baseline + (vertices[:, 2] - baseline) * weight,
@@ -284,7 +357,7 @@ def build(source, rows, output):
             kerb_edge = geo.distance(geo.points(ground_xy), roads) < .005
             ground.reshape(-1, 8)[kerb_edge, 1] = profile.height(ground_xy[kerb_edge])
             paved[:, :, 6:8] = paved[:, :, [0, 2]] / 3.
-            road_mesh = triangle_mesh(f"1ROAD_LANDSD_{tile['sheet']}_{index}", paved, "ASPHALT")
+            road_mesh = road_triangle_mesh(f"1ROAD_LANDSD_{tile['sheet']}_{index}", paved, profile)
             meshes.append(road_mesh)
             road_triangles.append(road_mesh[1][road_mesh[2], :3].astype(float))
             texture = output / f"terrain_{tile['sheet']}_{index}.dds"
@@ -306,9 +379,49 @@ def build(source, rows, output):
                        "sheet": tile["sheet"], "archive_sha256": tile["archive_sha256"],
                        "source_hashes": source_hashes})
         print(f"Verified detailed road/ground {tile['sheet']}: {checks['triangles']} triangles", flush=True)
+    extension = global_mask.difference(source_mask)
+    if not extension.is_empty:
+        paved = clip_attributes(clip_attributes(profile.triangles, extension, inside=True), global_roads, inside=True)
+        road_mesh = road_triangle_mesh("1ROAD_LANDSD_TRANSITIONS", paved, profile)
+        road_triangles.append(road_mesh[1][road_mesh[2], :3].astype(float))
+        west, south, east, north = coverage.bounds
+        xx, yy = np.meshgrid(np.arange(np.floor(west / 20.) * 20., east + 20., 20.),
+                             np.arange(np.floor(south / 20.) * 20., north + 20., 20.))
+        lower = np.column_stack((xx[:-1, :-1].ravel(), yy[:-1, :-1].ravel()))
+        corners = lower[:, None] + np.array([[0, 0], [20, 0], [20, 20], [0, 20]])
+        xy = corners[:, [[0, 1, 2], [0, 2, 3]]].reshape(-1, 2)
+        z = terrain.height(xy)
+        distance = geo.distance(geo.points(xy), roads)
+        weight = np.clip(1. - distance / 8., 0., 1.)
+        weight = weight * weight * (3 - 2 * weight)
+        z += (profile.height(xy) - z) * weight
+        local = (xy - ORIGIN) * [1, -1]
+        xyz = np.column_stack((local[:, 0], z, local[:, 1]))
+        attributes = np.column_stack((xyz, np.zeros_like(xyz), local / 15.)).reshape(-1, 3, 8)
+        ground = clip_attributes(clip_attributes(attributes, extension, inside=True), global_roads, inside=False)
+        points = ground[:, :, [0, 2]].reshape(-1, 2)
+        xy = points * [1, -1] + ORIGIN
+        kerb = geo.distance(geo.points(xy), roads) < .005
+        ground.reshape(-1, 8)[kerb, 1] = profile.height(xy[kerb])
+        perimeter = geo.distance(geo.points(points), global_mask.boundary) < .005
+        ground.reshape(-1, 8)[perimeter, 1] = terrain.height(xy[perimeter])
+        ground_texture = output / "hk_ground.dds"
+        ground_texture.write_bytes(surface_texture_updates()[ground_texture.name])
+        model_path = output / "landsd_surface_transitions.kn5"
+        export_arrays(model_path, [road_mesh, triangle_mesh("1GRASS_LANDSD_TRANSITIONS", ground, "GROUND")],
+                      [("ASPHALT", asphalt.name), ("GROUND", ground_texture.name)],
+                      [(asphalt.name, asphalt), (ground_texture.name, ground_texture)], [], root_name="LANDSD_TRANSITIONS")
+        checks = scan(model_path, require_spawns=False)
+        if not checks["passed"]:
+            raise ValueError(checks["errors"])
+        models.append({"model": model_path.name, "sha256": digest(model_path), "bytes": model_path.stat().st_size,
+                       "triangles": checks["triangles"], "mesh_nodes": checks["mesh_nodes"], "sheet": "transition_collar"})
+        print(f"Verified extended road joins: {checks['triangles']} triangles", flush=True)
     road_triangles = np.concatenate(road_triangles)
     np.savez_compressed(output / "road_collision.npz", triangles=road_triangles)
     summary = {"origin_epsg2326": ORIGIN.tolist(), "replacement_mask_game_xz": mapping(global_mask),
+               "source_mask_game_xz": mapping(source_mask),
+               "transition_collar_area_m2": float(coverage.area - source_coverage.area),
                "affected_regions": {row["id"]: digest(row["model"]) for row in affected}, "models": models,
                "road_triangles": len(road_triangles), "transition_width_m": 35,
                "road_profile": "Smoothed 5 m LandsD DTM centreline profiles, blended at junctions and source edges",
@@ -331,7 +444,8 @@ def main():
         staged = Path(temporary) / "surfaces"
         summary = build(args.source, rows, staged)
         publish(staged, args.output)
-    print(json.dumps({key: value for key, value in summary.items() if key != "models"}, indent=2))
+    print(json.dumps({key: value for key, value in summary.items()
+                      if key not in {"models", "replacement_mask_game_xz", "source_mask_game_xz"}}, indent=2))
 
 
 if __name__ == "__main__":

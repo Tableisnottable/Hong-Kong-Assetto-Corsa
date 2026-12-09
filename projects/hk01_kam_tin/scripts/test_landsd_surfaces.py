@@ -8,7 +8,8 @@ from PIL import Image
 import shapely as geo
 from shapely.geometry import box
 
-from build_landsd_surfaces import clip_attributes, triangle_mesh
+from build_landsd_surfaces import (RoadHeightfield, clip_attributes, road_transition_coverage,
+                                    road_triangle_mesh, triangle_mesh)
 from kn5_test_writer import export_arrays
 from package_hong_kong_map import ORIGIN, transform_region
 from verify_track import scan, support
@@ -16,6 +17,45 @@ from verify_landsd_install import check_boundary_seams
 
 
 class LandsDSurfaceTests(unittest.TestCase):
+    def test_road_sliver_height_uses_exported_float32_positions(self):
+        class Plane:
+            def height(self, xy):
+                return (xy[:, 0] - ORIGIN[0]) * .2
+
+        xyz = np.array([[8750., 24.81522942, 1610.],
+                        [8751.3386, 25.07731247, 1610.],
+                        [8751.3376, 25.07730293, 1609.99988]])
+        attributes = np.column_stack((xyz, np.zeros_like(xyz), xyz[:, [0, 2]]))
+        mesh = road_triangle_mesh("1ROAD_sliver", attributes.reshape(1, 3, 8), Plane())
+        points = mesh[1][mesh[2], :3].astype(float)
+        normal = np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0])
+        slope = np.degrees(np.arccos(normal[:, 1] / np.linalg.norm(normal, axis=1)))
+        self.assertLess(float(slope.max()), 25.)
+
+    def test_transition_collar_moves_road_join_off_a_steep_terrain_face(self):
+        class TerrainStep:
+            x, y, cell = 0., 0., 5.
+
+            def height(self, xy):
+                return 2. * np.tanh((np.asarray(xy)[:, 0] - 10.) / 3.)
+
+            grid = height
+
+        terrain = TerrainStep()
+        coverage = box(-10, -10, 10, 10)
+        roads = box(-100, -3, 100, 3)
+        extended = road_transition_coverage(coverage, roads, terrain)
+        self.assertTrue(extended.covers(coverage))
+        self.assertGreater(extended.bounds[2], 40.)
+        line = geo.LineString([[-100, 0], [100, 0]])
+        profile = RoadHeightfield([({}, line, 6.)], terrain, extended, roads)
+        mask = geo.transform(geo.intersection(extended, roads), lambda xy: (xy - ORIGIN) * [1, -1])
+        triangles = clip_attributes(profile.triangles, mask, inside=True)[:, :, :3]
+        cross = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+        valid = np.linalg.norm(cross, axis=1) > 1e-8
+        slopes = np.degrees(np.arccos(np.clip(cross[valid, 1] / np.linalg.norm(cross[valid], axis=1), -1., 1.)))
+        self.assertLess(float(slopes.max()), 25.)
+
     def test_boundary_seams_detect_a_vertical_road_step(self):
         class FlatTerrain:
             def height(self, xy):

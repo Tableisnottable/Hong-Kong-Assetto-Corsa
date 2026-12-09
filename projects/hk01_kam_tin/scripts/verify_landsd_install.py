@@ -19,17 +19,27 @@ def check_boundary_seams(triangles, mask, roads, terrain):
     """Probe every metre of road width where detailed collision meets old terrain."""
     tree = geo.STRtree(geo.polygons(triangles[:, :, [0, 2]]))
     boundary = geo.transform(mask.boundary, lambda xy: xy * [1, -1] + ORIGIN)
-    samples, failures, differences = 0, [], []
+    samples, failures, differences, xy_snaps = 0, [], [], []
     for part in geo.get_parts(roads.intersection(boundary)):
         if part.geom_type != "LineString" or part.length < .01:
             continue
-        stations = np.linspace(0., part.length, max(2, int(np.ceil(part.length)) + 1))
+        # Sample within the paved width. Exact polygon corners move by a
+        # millimetre during float32 export and do not represent tyre positions.
+        inset = min(.05, part.length / 4.)
+        stations = np.linspace(inset, part.length - inset, max(2, int(np.ceil(part.length)) + 1))
         xy = geo.get_coordinates(geo.line_interpolate_point(part, stations))
         expected = terrain.height(xy)
         for point, baseline in zip(xy, expected):
             xz = (point - ORIGIN) * [1, -1]
             ids = tree.query(Point(xz).buffer(.002), predicate="intersects")
             hit = support(np.array([xz[0], baseline, xz[1]]), triangles[ids])
+            if hit is None and len(ids):
+                distances = geo.distance(tree.geometries[ids], Point(xz))
+                nearest = int(np.argmin(distances))
+                if distances[nearest] <= .002:
+                    snapped = geo.get_coordinates(geo.shortest_line(Point(xz), tree.geometries[ids[nearest]]))[-1]
+                    hit = support(np.array([snapped[0], baseline, snapped[1]]), triangles[ids])
+                    xy_snaps.append(float(distances[nearest]))
             samples += 1
             if hit is None or not np.isfinite(baseline):
                 failures.append({"xy_epsg2326": point.tolist(), "reason": "missing_seam_support"})
@@ -40,6 +50,7 @@ def check_boundary_seams(triangles, mask, roads, terrain):
                 failures.append({"xy_epsg2326": point.tolist(), "height_difference_m": difference})
     return {"probes": samples, "failed_probes": len(failures), "failures": failures[:100],
             "maximum_height_difference_m": max(differences, default=None),
+            "maximum_float32_xy_snap_m": max(xy_snaps, default=0.),
             "tolerance_m": .03, "passed": bool(samples) and not failures}
 
 

@@ -311,7 +311,7 @@ def detailed_surface_inputs(folder, rows):
 def scenery_road_reference(surface_folder):
     prepared = json.loads((surface_folder / "prepared.json").read_text(encoding="utf-8"))
     return {"origin_epsg2326": prepared["origin_epsg2326"],
-            "replacement_mask_game_xz": prepared["replacement_mask_game_xz"],
+            "replacement_mask_game_xz": prepared.get("source_mask_game_xz", prepared["replacement_mask_game_xz"]),
             "roads_grid_sha256": {region: digest(ROOT / "gis/hong_kong_master/regions" /
                 region.replace("hk_full_", "HK_").upper() / "roads_grid.json")
                 for region in sorted(prepared["affected_regions"])},
