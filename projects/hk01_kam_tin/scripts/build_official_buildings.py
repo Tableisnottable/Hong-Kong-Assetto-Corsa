@@ -122,31 +122,51 @@ def source_buildings(folders, regions, textured_folders=()):
 
 
 def select_replacements(candidates, records, road):
-    """Replace complete OSM buildings only when the source overlap is clear."""
+    """Match complete OSM footprints against connected groups of official pieces."""
     polygons = np.asarray([shape(row["geometry"]) for row in records], dtype=object)
     tree = geo.STRtree(polygons)
     accepted, skipped, replaced = [], [], set()
+    eligible, matches, owners = [], [], defaultdict(list)
     for candidate in candidates:
         footprint = candidate["footprint"]
         if footprint.intersection(road).area > max(2., footprint.area * .05):
             skipped.append({"id": candidate["id"], "reason": "road_alignment_needs_review"})
             continue
-        matches = []
-        ambiguous = False
+        overlaps = []
         for index in tree.query(footprint, predicate="intersects"):
             polygon = polygons[index]
             overlap = footprint.intersection(polygon).area
             if overlap <= max(.2, min(polygon.area, footprint.area) * .02):
                 continue
-            if overlap / polygon.area < .6:
-                ambiguous = True
-                break
-            matches.append(int(index))
-        if ambiguous:
-            skipped.append({"id": candidate["id"], "reason": "partial_osm_building_overlap"})
+            overlaps.append(int(index))
+            owners[int(index)].append(len(eligible))
+        eligible.append(candidate)
+        matches.append(overlaps)
+    visited = set()
+    for start in range(len(eligible)):
+        if start in visited:
             continue
-        accepted.append(candidate)
-        replaced.update(matches)
+        pending, group, footprint_ids = [start], [], set()
+        while pending:
+            index = pending.pop()
+            if index in visited:
+                continue
+            visited.add(index)
+            group.append(eligible[index])
+            for footprint_id in matches[index]:
+                if footprint_id in footprint_ids:
+                    continue
+                footprint_ids.add(footprint_id)
+                pending.extend(owners[footprint_id])
+        footprint = geo.union_all([candidate["footprint"] for candidate in group])
+        complete = all(footprint.intersection(polygons[index]).area / polygons[index].area >= .6
+                       for index in footprint_ids)
+        if complete:
+            accepted.extend(group)
+            replaced.update(footprint_ids)
+        else:
+            skipped.extend({"id": candidate["id"], "reason": "partial_osm_building_overlap"}
+                           for candidate in group)
     return accepted, skipped, replaced
 
 

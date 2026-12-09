@@ -109,6 +109,25 @@ class OfficialBuildingTests(unittest.TestCase):
         self.assertEqual(skipped[0]["reason"], "partial_osm_building_overlap")
         self.assertEqual(replaced, set())
 
+    def test_official_pieces_collectively_replace_one_osm_building(self):
+        candidates = [{"id": "left", "footprint": box(0, 0, 5, 10)},
+                      {"id": "right", "footprint": box(5, 0, 10, 10)}]
+        records = [{"geometry": mapping(box(0, 0, 10, 10))}]
+        accepted, skipped, replaced = select_replacements(candidates, records, box(20, 20, 30, 30))
+        self.assertEqual({row["id"] for row in accepted}, {"left", "right"})
+        self.assertEqual(skipped, [])
+        self.assertEqual(replaced, {0})
+
+    def test_road_rejected_piece_cannot_complete_a_building_group(self):
+        candidates = [{"id": "left", "footprint": box(0, 0, 5, 10)},
+                      {"id": "right", "footprint": box(5, 0, 10, 10)}]
+        records = [{"geometry": mapping(box(0, 0, 10, 10))}]
+        accepted, skipped, replaced = select_replacements(candidates, records, box(7, 0, 10, 10))
+        self.assertEqual(accepted, [])
+        self.assertEqual({row["reason"] for row in skipped},
+                         {"road_alignment_needs_review", "partial_osm_building_overlap"})
+        self.assertEqual(replaced, set())
+
     def test_road_conflict_is_recorded(self):
         candidate = {"id": "native", "footprint": box(0, 0, 10, 10)}
         accepted, skipped, replaced = select_replacements([candidate], [], box(4, -1, 6, 11))

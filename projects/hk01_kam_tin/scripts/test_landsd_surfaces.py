@@ -12,9 +12,26 @@ from build_landsd_surfaces import clip_attributes, triangle_mesh
 from kn5_test_writer import export_arrays
 from package_hong_kong_map import ORIGIN, transform_region
 from verify_track import scan, support
+from verify_landsd_install import check_boundary_seams
 
 
 class LandsDSurfaceTests(unittest.TestCase):
+    def test_boundary_seams_detect_a_vertical_road_step(self):
+        class FlatTerrain:
+            def height(self, xy):
+                return np.zeros(len(xy))
+
+        triangles = self.triangles()[:, :, :3]
+        mask = box(-10, -10, 10, 10)
+        roads = box(ORIGIN[0] - 20, ORIGIN[1] - 2, ORIGIN[0] + 20, ORIGIN[1] + 2)
+        baseline = check_boundary_seams(triangles, mask, roads, FlatTerrain())
+        self.assertTrue(baseline["passed"])
+        triangles[:, :, 1] = .1
+        stepped = check_boundary_seams(triangles, mask, roads, FlatTerrain())
+        self.assertFalse(stepped["passed"])
+        self.assertEqual(stepped["failed_probes"], stepped["probes"])
+        self.assertAlmostEqual(stepped["maximum_height_difference_m"], .1)
+
     def test_road_export_excludes_vertical_clipping_slivers(self):
         xyz = np.array([[0, 0, 0], [0, 2, 0], [2, 2, 0]], dtype=float)
         attributes = np.column_stack((xyz, np.tile([0, 0, 1], (3, 1)), np.zeros((3, 2))))

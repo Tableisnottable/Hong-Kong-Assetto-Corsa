@@ -8,11 +8,39 @@ import numpy as np
 import shapely as geo
 from shapely.geometry import Point, box, shape
 
-from build_hong_kong_tracks import MASTER, surfaces
+from build_hong_kong_tracks import MASTER, Terrain, surfaces
 from collect_build_data import ROOT, digest
 from package_hong_kong_map import ORIGIN, TRACK, verify_manifest
 from research_quality_sources import save
 from verify_track import support
+
+
+def check_boundary_seams(triangles, mask, roads, terrain):
+    """Probe every metre of road width where detailed collision meets old terrain."""
+    tree = geo.STRtree(geo.polygons(triangles[:, :, [0, 2]]))
+    boundary = geo.transform(mask.boundary, lambda xy: xy * [1, -1] + ORIGIN)
+    samples, failures, differences = 0, [], []
+    for part in geo.get_parts(roads.intersection(boundary)):
+        if part.geom_type != "LineString" or part.length < .01:
+            continue
+        stations = np.linspace(0., part.length, max(2, int(np.ceil(part.length)) + 1))
+        xy = geo.get_coordinates(geo.line_interpolate_point(part, stations))
+        expected = terrain.height(xy)
+        for point, baseline in zip(xy, expected):
+            xz = (point - ORIGIN) * [1, -1]
+            ids = tree.query(Point(xz).buffer(.002), predicate="intersects")
+            hit = support(np.array([xz[0], baseline, xz[1]]), triangles[ids])
+            samples += 1
+            if hit is None or not np.isfinite(baseline):
+                failures.append({"xy_epsg2326": point.tolist(), "reason": "missing_seam_support"})
+                continue
+            difference = abs(hit["surface_y_m"] - baseline)
+            differences.append(difference)
+            if difference > .03:
+                failures.append({"xy_epsg2326": point.tolist(), "height_difference_m": difference})
+    return {"probes": samples, "failed_probes": len(failures), "failures": failures[:100],
+            "maximum_height_difference_m": max(differences, default=None),
+            "tolerance_m": .03, "passed": bool(samples) and not failures}
 
 
 def verify(ac_root, surface_folder):
@@ -25,7 +53,7 @@ def verify(ac_root, surface_folder):
         triangles = data["triangles"]
     surface_hashes_match = all(digest(installed / row["model"]) == row["sha256"] for row in prepared["models"])
     tree = geo.STRtree(geo.polygons(triangles[:, :, [0, 2]]))
-    failures, samples = [], 0
+    failures, samples, road_shapes = [], 0, []
     min_clearance, max_clearance = float("inf"), float("-inf")
     inner = coverage.buffer(-2.)
     for region in prepared["affected_regions"]:
@@ -33,6 +61,7 @@ def verify(ac_root, surface_folder):
         folder = MASTER / "regions" / region_id
         records = json.loads((folder / "roads_grid.json").read_text(encoding="utf-8"))["roads"]
         roads, lines, _ = surfaces(records, coverage)
+        road_shapes.append(roads)
         for row, line, width in lines:
             for part in geo.get_parts(line.intersection(inner)):
                 if part.geom_type != "LineString" or part.length < 1.:
@@ -63,6 +92,9 @@ def verify(ac_root, surface_folder):
     slopes = np.degrees(np.arccos(np.clip(cross[:, 1] / np.linalg.norm(cross, axis=1), -1., 1.)))
     centres = triangles[:, :, [0, 2]].mean(axis=1)
     interior = geo.distance(geo.points(centres), mask.boundary) >= 35.
+    seams = check_boundary_seams(triangles, mask, geo.union_all(road_shapes),
+                                 Terrain(MASTER / "hk_terrain_5m.npz"))
+    steep = int((slopes > 25.).sum())
     models_ini = installed / "models.ini"
     ini = configparser.ConfigParser()
     ini.read(models_ini, encoding="utf-8")
@@ -77,9 +109,14 @@ def verify(ac_root, surface_folder):
               "unsupported_samples": failures[:100], "detailed_road_triangles": len(triangles),
               "interior_max_road_slope_degrees": float(slopes[interior].max()),
               "transition_road_triangles_above_25_degrees": int(((slopes > 25.) & ~interior).sum()),
+              "road_triangles_above_25_degrees": steep,
+              "outer_boundary_seams": seams,
               "supported_road_height_range_m": [min_clearance, max_clearance],
               "surface_preparation_sha256": digest(surface_folder / "prepared.json"),
-              "passed": not failures and models_valid and surface_hashes_match and bool(samples),
+              "file_integrity_passed": models_valid and surface_hashes_match,
+              "road_geometry_passed": not failures and bool(samples) and not steep and seams["passed"],
+              "passed": not failures and models_valid and surface_hashes_match and bool(samples)
+                        and not steep and seams["passed"],
               "runtime_driving_and_fps": "pending separate in-game test"}
     return report
 
