@@ -6,12 +6,11 @@ mapped at-grade road lines. The project also tracks 13 driving-test centres
 and 31 route records for future authoring.
 
 The **Lands Department 3D Visualisation Map** is the accepted scenery baseline.
-The first textured conversion covers two adjoining Kowloon sheets around the
-starting area, with source façades, photographed ground and terrain-fitted
-road collision. Its street-level vegetation pass places individually modelled
-trees against LandsD canopy measurements and replaces scanned tree surfaces
-along roads. Native vegetation, infrastructure and other roadside objects
-remain in the combined local build.
+Four adjoining Kowloon sheets around the starting area use textured LandsD
+façades and roofs, photographed ground and terrain-fitted road collision.
+Individually modelled roadside trees follow LandsD canopy measurements.
+The build also includes native vegetation, infrastructure and other roadside
+objects from the source sheets.
 [LandsD baseline and build instructions](projects/hk01_kam_tin/LANDSD_BASELINE.md)
 
 ## Build and drive / 安裝及試玩
@@ -31,11 +30,9 @@ The 55 regional road and ground models use photographed, mipmapped asphalt
 and terrain textures at their source physical scales. Bridges, tunnels, some
 road connections, detailed roadside scenery and verified driving-test routes
 still need authoring. The detailed-area lane-support and boundary-height
-checks pass. The latest road conversion extends the detailed-area joins to
-moderate-grade terrain and passes its local slope check. The December 10 combined build reached the
-physics engine and received session information in 26.3 seconds. Actual
-driving, visual comparison and
-performance benchmarking remain open.
+checks pass for all four sheets and their transition area. The December 10
+combined build reached the physics engine and received session information.
+Actual driving, visual comparison and performance benchmarking remain open.
 
 An optional Lands Department building pass replaces matching blockout
 buildings with complete official 3D geometry in areas covered by the local

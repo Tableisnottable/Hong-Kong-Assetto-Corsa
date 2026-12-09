@@ -1,22 +1,22 @@
 {
   "track": "hk_full_hong_kong",
-  "installed_files_verified": 76,
-  "model_list_references_verified": 61,
+  "installed_files_verified": 78,
+  "model_list_references_verified": 63,
   "model_list_valid": true,
   "installed_surface_models_match_prepared": true,
-  "detailed_road_lane_probes": 13683,
+  "detailed_road_lane_probes": 24831,
   "unsupported_lane_probes": 0,
   "unsupported_samples": [],
-  "detailed_road_triangles": 120858,
-  "interior_max_road_slope_degrees": 17.545116684560917,
+  "detailed_road_triangles": 217688,
+  "interior_max_road_slope_degrees": 18.21366609046836,
   "transition_road_triangles_above_25_degrees": 0,
   "road_triangles_above_25_degrees": 0,
   "outer_boundary_seams": {
-    "probes": 822,
+    "probes": 844,
     "failed_probes": 0,
     "failures": [],
     "maximum_height_difference_m": 8.760358003456759e-05,
-    "maximum_float32_xy_snap_m": 0.0004535783908024275,
+    "maximum_float32_xy_snap_m": 0.00048828125,
     "tolerance_m": 0.03,
     "passed": true
   },
@@ -24,24 +24,24 @@
     4.999999740126437,
     108.60121743990757
   ],
-  "surface_preparation_sha256": "9aa7c51455249db3da803370f685d6c8f33bece1afd1280a3b11b8369d7df0db",
-  "installed_roadside_scenery_sha256": "5fa5478002b097df3279aae1fb2bc37708b6e40bec51d7762262791876a53f40",
-  "installed_roadside_scenery_triangles": 2189844,
+  "surface_preparation_sha256": "234db0295846ee41afc7795c0144d8ea7acb922e8f3a31d5e13075c5754dc445",
+  "installed_roadside_scenery_sha256": "55f23644b40ec36d4fb0eb033c141d2cfe63ce484c906a6269efcf12502fe2f4",
+  "installed_roadside_scenery_triangles": 4404414,
   "installed_roadside_scenery_categories": {
-    "GENERIC": 1144998,
-    "INFRASTRUCTURE": 56501,
-    "INFRASTRUCTURE(TB)": 144620,
-    "VEGETATION(TB)": 432589,
-    "WATERBODY": 29,
-    "AUTHORED_BARK": 74130,
-    "AUTHORED_FOLIAGE": 338880
+    "GENERIC": 2312116,
+    "INFRASTRUCTURE": 74612,
+    "INFRASTRUCTURE(TB)": 298844,
+    "VEGETATION(TB)": 650570,
+    "WATERBODY": 381,
+    "AUTHORED_BARK": 192360,
+    "AUTHORED_FOLIAGE": 879360
   },
-  "installed_roadside_scenery_mesh_nodes": 1847,
-  "installed_roadside_scenery_texture_gpu_payload_bytes": 497805672,
-  "installed_authored_roadside_trees": 353,
+  "installed_roadside_scenery_mesh_nodes": 5211,
+  "installed_roadside_scenery_texture_gpu_payload_bytes": 1180373936,
+  "installed_authored_roadside_trees": 916,
   "installed_authored_tree_roadside_band_m": 35.0,
-  "installed_source_canopy_faces_replaced": 1858558,
-  "installed_build_scenery_triangles": 2189844,
+  "installed_source_canopy_faces_replaced": 3357257,
+  "installed_build_scenery_triangles": 4404414,
   "file_integrity_passed": true,
   "road_geometry_passed": true,
   "passed": true,
@@ -50,50 +50,53 @@
     "version": "0.3.1-single-map-photographed-surfaces-official-buildings-landsd-surfaces-scenery",
     "region_count": 55,
     "road_line_km_rounded_from_region_metadata": 4648.9,
-    "triangles": 20407042,
-    "model_bytes": 3522733134,
+    "triangles": 23063373,
+    "model_bytes": 4972778593,
     "official_buildings": {
-      "source_models": 6326,
-      "official_buildings": 5529,
-      "osm_footprints_replaced": 2444,
-      "official_triangles": 1698522,
+      "source_models": 6956,
+      "official_buildings": 5891,
+      "osm_footprints_replaced": 2695,
+      "official_triangles": 1881721,
       "skip_reasons": {
         "flat_or_tiny_source_geometry": 1,
-        "road_alignment_needs_review": 203,
-        "partial_osm_building_overlap": 266
+        "road_alignment_needs_review": 207,
+        "partial_osm_building_overlap": 292
       },
-      "textured_buildings": 895
+      "textured_buildings": 1495
     },
     "landsd_surfaces": {
       "sheets": [
+        "11-NW-20A",
         "11-NW-20B",
+        "11-NW-20C",
         "11-NW-20D",
         "transition_collar"
       ],
-      "road_triangles": 120858,
+      "road_triangles": 217688,
       "transition_width_m": 35
     },
     "landsd_scenery": {
-      "triangles": 2189844,
-      "mesh_nodes": 1847,
-      "texture_gpu_payload_bytes": 497805672
+      "triangles": 4404414,
+      "mesh_nodes": 5211,
+      "texture_gpu_payload_bytes": 1180373936
     }
   },
   "automated_regression_tests_passed": 33,
   "launch": {
     "physics_engine_started": true,
     "session_info_received": true,
-    "initialization_seconds": 23.6859599,
+    "initialization_seconds": 19.4716727,
     "csp_version": "0.2.11",
-    "log_sha256": "d2e46a02ab83db94a4f5e3852bcd71dff70182458ad47bffa983c7f87493191a",
+    "log_sha256": "be5dac4a81864550485b305dea0e49fc61ead95793ad112268838ee9f488884b",
     "visual_driving_fps": "Pending on-screen test. Driving and FPS not measured."
   },
   "previews": {
     "renderer": "Blender 5.1 Cycles, 16 samples, independent preview lighting",
     "files": {
-      "01_driver_height.png": "c32f577386cb70dc0b9b1d81a237eacb30ab2f4227fdce728a81a8dcd0abf555",
-      "02_source_area.png": "87efd17f38f9e868a8a247bedd1e353d3950504d0b517ef23cbe7a723a1a772c"
+      "01_driver_height.png": "bab65aff0b960622fcf3e5d7853725c7e616a10380367c532752331822aba40a",
+      "02_source_area.png": "0cf61d7de0451563560008714955f2ed13972b1d2237f1409d8af6290dfe983f",
+      "03_sheung_shing_street.png": "31bcd9c145a903f95858c0eaba68f1f2a1fafc9b76a1eaae5638e38728e4bceb"
     },
-    "review": "Updated driver-height and elevated Blender renders include the new installed official-building pass. Textured source buildings and roadside trees are visible. Scanned ground-side walls and fallback blockouts remain in the view. Blender preview does not establish the in-game appearance."
+    "review": "Blender previews use the four-sheet export. Source roofs and facades are visible. The close street-side view still shows soft facade textures, and the spawn view shows fallback buildings and rough scanned walls. In-game visual validation remains pending."
   }
 }

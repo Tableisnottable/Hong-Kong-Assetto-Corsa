@@ -10,7 +10,7 @@ Assetto Corsa free-roam track, `hk_full_hong_kong`.
 
 ## First conversion area
 
-Sheets `11-NW-20B` and `11-NW-20D` cover a 750 × 1,200 m area in Kowloon,
+Sheets `11-NW-20A` through `11-NW-20D` cover a 1,500 × 1,200 m area in Kowloon,
 including the full map's current starting position. The local source archives
 pass ZIP CRC checks and have retained SHA-256 hashes. The building conversion
 uses the original positions, heights, façade textures, roof textures and UVs.
@@ -18,9 +18,9 @@ It exports BC1/DXT1 textures with complete mip chains and a 1,024-pixel
 building-texture limit. Scenery outside these sheets continues through the
 existing territory-wide regional models.
 
-The building pass accepts 5,529 official models across the cached
-Kowloon and Kam Tin sources. It textures 895 of them, including 869 in the
-main Kowloon region, and replaces 2,444 OSM footprints. Connected official
+The building pass accepts 5,891 official models across the cached
+Kowloon and Kam Tin sources. It textures 1,495 of them, including 1,469 in the
+main Kowloon region, and replaces 2,695 OSM footprints. Connected official
 pieces are matched collectively. Secondary footprint matches must cover at
 least 5% of a source piece so a small incidental overlap cannot reject an
 otherwise complete building group. Projected triangles preserve courtyards
@@ -62,15 +62,11 @@ with five-metre spacing and mapped building and road exclusions. Trunk height
 uses the nearby terrain model. The local Poly Haven leaf and bark textures are
 CC0 and source details are retained in `source/finish_library`.
 
-The latest roadside pass exports 353 authored trees and retains approximately
-433,000 triangles of nearby native vegetation. It also includes 1.14 million
-generic-object triangles, 201,000 infrastructure triangles and 29 waterbody
-triangles. The combined roadside model contains 2,189,844 triangles, 1,847
-mesh nodes and about 475 MiB of mipmapped GPU texture payload. This improves
-the street-level silhouettes in Blender previews while distant scanned
-vegetation remains visibly uneven. Some large plain fallback buildings,
-stretched source meshes, wall detail and night lighting also need further
-work. Blender previews do not establish the appearance inside Assetto Corsa.
+The four-sheet pass exports 916 individually placed trees and retains about
+651,000 triangles of native vegetation. The complete roadside model contains
+4,404,414 triangles, 5,211 mesh nodes and about 1.10 GiB of mipmapped texture
+payload. Distant scanned vegetation, plain fallback buildings, stretched
+ground objects, walls and kerbs still need production work.
 
 Roadside textures use BC1/DXT1 mipmaps at up to 2,048 pixels. Draw distances
 start at 700 m for vegetation, 1,000 m for generic objects and 2,000 m for
@@ -87,7 +83,7 @@ Python dependencies in `scripts/requirements.txt` and Blender 5.1. Run from
 the repository root. The commands use the retained official tile index.
 
 ```powershell
-python projects/hk01_kam_tin/scripts/collect_visualisation_tiles.py --sheet 11-NW-20B --sheet 11-NW-20D
+python projects/hk01_kam_tin/scripts/collect_visualisation_tiles.py --sheet 11-NW-20A --sheet 11-NW-20B --sheet 11-NW-20C --sheet 11-NW-20D
 python projects/hk01_kam_tin/scripts/build_official_buildings.py --textured-root projects/hk01_kam_tin/source/full_map_visualisation/extracted --output projects/hk01_kam_tin/gis/official_textured_buildings
 python projects/hk01_kam_tin/scripts/build_landsd_surfaces.py
 python projects/hk01_kam_tin/scripts/fetch_finish_assets.py
@@ -107,34 +103,24 @@ for retries, with source hashes and conversion settings checked before reuse.
 
 ## Acceptance checks
 
-The December 10 local road conversion contains 120,858 road triangles.
-All 13,683 lane-support probes pass. All 822 outer-boundary probes pass,
+The December 10 local road conversion contains 217,688 road triangles.
+All 24,831 lane-support probes pass. All 844 outer-boundary probes pass,
 with a maximum height difference below 0.1 mm and a maximum coordinate snap
 below 0.5 mm for float32 polygon cuts. No road triangles exceed 25 degrees.
-The interior maximum is approximately 17.55 degrees. These checks cover the
+The interior maximum is approximately 18.21 degrees. These checks cover the
 converted Kowloon area and its transition extensions.
 
-The local street-level vegetation pass contains 353 source-positioned authored
-trees within 35 m of mapped roads and replaces more than 1.8 million nearby
-source canopy faces. The complete roadside layer has 2,189,844 triangles,
-1,847 mesh nodes and approximately 475 MiB of embedded texture payload.
-Roadside tree silhouettes look substantially cleaner in the driver-height
-Blender preview. Distant scanned vegetation, some plain fallback buildings,
-stretched ground objects, walls, kerbs, lamp emitters and night lighting still
-need production work.
-
-The latest 61-model combined package contains 20,407,042 triangles and
-3,522,733,134 bytes of KN5 data. All 76 installed manifest entries passed
-hash checks. It reached Assetto Corsa's physics engine and received session
-information in approximately 23.7 seconds with CSP 0.2.11. On-screen visual
-review, driving and frame-rate measurements remain pending.
+The 63-model combined package contains 23,063,373 triangles and about
+4.97 GB of KN5 data. All 78 installed manifest entries passed hash checks.
+The background launch reached the physics engine and received session
+information, with an initialization time of 19.5 seconds on CSP 0.2.11.
 The installation and launch checks are retained
 in the [verification report](reports/landsd_baseline_verification.json).
-On-screen driving and actual frame-rate measurements remain pending.
+On-screen visual review, driving and frame-rate measurements remain pending.
 
 Select **Hong Kong 1:1 - Full Territory** in solo Practice with one car and
-a pit start. Test starting, steering, braking, junction turns, the two source
-sheet boundaries and Return to pits. Review façades, terrain seams and
+a pit start. Test starting, steering, braking, junction turns, the source-sheet
+boundaries and Return to pits. Review façades, terrain seams and
 vegetation from the driver's seat in both directions.
 
 The provisional performance target is 60 FPS at 2560 × 1440 on an RTX 4060
