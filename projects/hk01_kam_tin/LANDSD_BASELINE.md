@@ -20,14 +20,18 @@ up to 2,048 pixels. Other buildings use the 1,024-pixel cap. The converter
 keeps the original UVs and uses separate cache entries for the two sizes.
 Scenery outside these sheets continues through the regional models.
 
-The building pass accepts 5,891 official models across the cached
-Kowloon and Kam Tin sources. It textures 1,495 of them, including 1,469 in the
-main Kowloon region, and replaces 2,695 OSM footprints. Connected official
+The building pass accepts 5,894 official models across the cached
+Kowloon and Kam Tin sources. It textures 1,498 of them, including 1,472 in the
+main Kowloon region, and replaces 2,698 OSM footprints. Connected official
 pieces are matched collectively. Secondary footprint matches must cover at
 least 5% of a source piece so a small incidental overlap cannot reject an
 otherwise complete building group. Projected triangles preserve courtyards
 during road-clearance checks. Alignment conflicts are recorded in the
-preparation report.
+preparation report. For a one-to-one textured match with at least 35% overlap
+of both outlines, the importer also checks whether their centres are at most
+5 m apart and their aligned overlap is at least 80% of their combined area.
+The exported model keeps its native LandsD coordinates. This check also
+requires the native outline to clear the mapped road.
 Official buildings can represent several parts of one mapped OSM footprint,
 so these counts describe source models.
 
@@ -113,8 +117,9 @@ The interior maximum is approximately 18.21 degrees. These checks cover the
 converted Kowloon area and its transition extensions.
 
 The 63-model combined package contains 23,063,373 triangles and about
-5.12 GB of KN5 data. The 84 higher-resolution building atlases add about
-136 MiB to the package. All 78 installed manifest entries passed hash checks.
+5.12 GB of KN5 data after recovering three additional textured buildings. The
+85 higher-resolution building atlases add about 136 MiB to the package. All 78
+installed manifest entries passed hash checks.
 The background launch reached the physics engine and received session
 information, with an initialization time of 19.3 seconds on CSP 0.2.11.
 The installation and launch checks are retained

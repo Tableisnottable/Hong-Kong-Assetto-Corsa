@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from PIL import Image
 import shapely as geo
+from shapely.affinity import translate
 from shapely.geometry import box, shape
 
 from build_hong_kong_tracks import MASTER, Terrain, as_mesh, building_meshes, surfaces
@@ -134,6 +135,22 @@ def source_buildings(folders, regions, textured_folders=()):
     return grouped, skipped, len(paths)
 
 
+def displaced_outline_match(footprint, polygon):
+    """Recognize a slightly displaced outline without moving the source model."""
+    overlap = footprint.intersection(polygon).area
+    if overlap < .35 * max(footprint.area, polygon.area):
+        return None
+    source, target = footprint.centroid, polygon.centroid
+    distance = source.distance(target)
+    if distance > 5.:
+        return None
+    aligned = translate(footprint, target.x - source.x, target.y - source.y)
+    iou = aligned.intersection(polygon).area / aligned.union(polygon).area
+    if iou < .80:
+        return None
+    return {"centroid_distance_m": distance, "aligned_iou": iou}
+
+
 def select_replacements(candidates, records, road):
     """Match complete OSM footprints against connected groups of official pieces."""
     polygons = np.asarray([shape(row["geometry"]) for row in records], dtype=object)
@@ -178,9 +195,18 @@ def select_replacements(candidates, records, road):
         if complete:
             accepted.extend(group)
             replaced.update(footprint_ids)
-        else:
-            skipped.extend({"id": candidate["id"], "reason": "partial_osm_building_overlap"}
-                           for candidate in group)
+            continue
+        # Ambiguous groups still require collective footprint coverage.
+        if len(group) == len(footprint_ids) == 1 and "parts" in group[0]:
+            index = next(iter(footprint_ids))
+            alignment = displaced_outline_match(footprint, polygons[index])
+            if alignment is not None and footprint.intersection(road).area <= .2:
+                alignment["osm_id"] = records[index].get("osm_id")
+                accepted.append(group[0] | {"displaced_outline_match": alignment})
+                replaced.add(index)
+                continue
+        skipped.extend({"id": candidate["id"], "reason": "partial_osm_building_overlap"}
+                       for candidate in group)
     return accepted, skipped, replaced
 
 
@@ -345,7 +371,9 @@ def build(folders, regions, output, textured_folders=(), texture_cache=None):
                                "native_top_m": candidate["native_top_m"],
                                "footprint_hull_iou": candidate.get("footprint_hull_iou"),
                                "texture_sha256": sorted(texture_hashes),
-                               "material_role": "official textured facade and roof"})
+                               "material_role": "official textured facade and roof",
+                               **({"displaced_outline_match": candidate["displaced_outline_match"]}
+                                  if "displaced_outline_match" in candidate else {})})
         for key, triangles in textured_groups.items():
             attribute = np.concatenate(triangles)
             faces = np.arange(len(attribute), dtype=np.int32).reshape(-1, 3)

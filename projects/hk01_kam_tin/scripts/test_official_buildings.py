@@ -144,6 +144,31 @@ class OfficialBuildingTests(unittest.TestCase):
         self.assertEqual(skipped[0]["reason"], "partial_osm_building_overlap")
         self.assertEqual(replaced, set())
 
+    def test_displaced_textured_outline_exports_original_geometry(self):
+        footprint = box(0, 0, 16, 7)
+        candidate = {"id": "textured", "footprint": footprint, "parts": [{}]}
+        records = [{"geometry": mapping(box(.25, -3.75, 16.25, 3.25)), "osm_id": 123}]
+
+        accepted, skipped, replaced = select_replacements([candidate], records, box(20, 20, 30, 30))
+
+        self.assertEqual(skipped, [])
+        self.assertEqual(replaced, {0})
+        self.assertIs(accepted[0]["footprint"], footprint)
+        self.assertEqual(accepted[0]["displaced_outline_match"]["osm_id"], 123)
+
+    def test_displaced_outline_still_requires_shape_agreement_and_road_clearance(self):
+        candidate = {"id": "textured", "footprint": box(0, 0, 16, 7), "parts": [{}]}
+        for polygon, road in (
+            (box(4, 1, 12, 13), box(20, 20, 30, 30)),
+            (box(.25, -3.75, 16.25, 3.25), box(15, 6, 20, 9)),
+        ):
+            with self.subTest(polygon=polygon, road=road):
+                accepted, skipped, replaced = select_replacements(
+                    [candidate], [{"geometry": mapping(polygon)}], road)
+                self.assertEqual(accepted, [])
+                self.assertEqual(replaced, set())
+                self.assertEqual(skipped[0]["reason"], "partial_osm_building_overlap")
+
     def test_official_pieces_collectively_replace_one_osm_building(self):
         candidates = [{"id": "left", "footprint": box(0, 0, 5, 10)},
                       {"id": "right", "footprint": box(5, 0, 10, 10)}]

@@ -50,24 +50,24 @@
     "version": "0.3.1-single-map-photographed-surfaces-official-buildings-landsd-surfaces-scenery",
     "region_count": 55,
     "road_line_km_rounded_from_region_metadata": 4648.9,
-    "triangles": 23063373,
-    "model_bytes": 5115122785,
+    "triangles": 23064549,
+    "model_bytes": 5118017192,
     "official_buildings": {
       "source_models": 6956,
-      "official_buildings": 5891,
-      "osm_footprints_replaced": 2695,
-      "official_triangles": 1881721,
+      "official_buildings": 5894,
+      "osm_footprints_replaced": 2698,
+      "official_triangles": 1882951,
       "skip_reasons": {
         "flat_or_tiny_source_geometry": 1,
         "road_alignment_needs_review": 207,
-        "partial_osm_building_overlap": 292
+        "partial_osm_building_overlap": 289
       },
-      "textured_buildings": 1495,
+      "textured_buildings": 1498,
       "start_detail": {
         "radius_m": 230.0,
         "texture_limit_px": 2048,
-        "atlases": 84,
-        "atlas_payload_bytes": 189793648
+        "atlases": 85,
+        "atlas_payload_bytes": 191191768
       }
     },
     "landsd_surfaces": {
@@ -87,37 +87,30 @@
       "texture_gpu_payload_bytes": 1180373936
     }
   },
-  "automated_regression_tests_passed": 33,
+  "automated_regression_tests_passed": 35,
   "launch": {
     "physics_engine_started": true,
     "session_info_received": true,
-    "initialization_seconds": 19.341836100000002,
+    "initialization_seconds": 19.325812600000003,
     "csp_version": "0.2.11",
-    "log_sha256": "ab27e034c734b821c0d24c9b6302ec107661cde0fa9b2ea1271f02a67330280e",
-    "visual_driving_fps": "Pending on-screen test. Driving and FPS not measured."
+    "log_sha256": "5d7e3bf480fdd6724086747217d7353b74135bdd61aa2a50190b74168ffc0339",
+    "visual_driving_fps": "Pending on-screen test"
   },
   "previews": {
     "renderer": "Blender 5.1 Cycles, 16 samples, independent preview lighting",
     "files": {
       "01_driver_height.png": "bab65aff0b960622fcf3e5d7853725c7e616a10380367c532752331822aba40a",
       "02_source_area.png": "0cf61d7de0451563560008714955f2ed13972b1d2237f1409d8af6290dfe983f",
-      "03_sheung_shing_street.png": "31bcd9c145a903f95858c0eaba68f1f2a1fafc9b76a1eaae5638e38728e4bceb"
+      "03_sheung_shing_street.png": "0689dcca4e43f84c09b8ab10464cddba3752a8ef41d8a771bb6ea3e4a784843b",
+      "04_school_facade_texture_comparison.png": "dcd76e8948f9fbbf9f2e1bc7f4a9ffaa50090ce7cae2049a18b439cc1207a408"
     },
-    "review": "Blender previews use the four-sheet export. Source roofs and facades are visible. The close street-side view still shows soft facade textures, and the spawn view shows fallback buildings and rough scanned walls. In-game visual validation remains pending.",
+    "review": "The street-side Blender preview shows the recovered building with its source facade. The render uses an independent Blender camera and lighting. In-game driving and visual comparison remain pending.",
     "build": "Four-sheet export before higher-resolution atlases"
   },
-  "facade_texture_review": {
-    "source_model": "B370742015601063A0",
-    "previous_dimensions_px": [
-      1024,
-      1024
-    ],
-    "installed_dimensions_px": [
-      2048,
-      2048
-    ],
-    "additional_model_bytes": 142344192,
-    "comparison_sha256": "dcd76e8948f9fbbf9f2e1bc7f4a9ffaa50090ce7cae2049a18b439cc1207a408",
-    "scope": "Same-scale DDS texture crop"
-  }
+  "displaced_textured_building_matches": 3,
+  "displaced_textured_building_ids": [
+    "B363932012301063A0",
+    "B364012015401063A0",
+    "B371242026301063A0"
+  ]
 }
