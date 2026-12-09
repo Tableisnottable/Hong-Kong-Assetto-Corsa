@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import shutil
 
 import numpy as np
 from PIL import Image
@@ -18,12 +19,54 @@ from prepare_building_review import ORIGIN as IMPORT_ORIGIN, local_resource, mod
 from prepare_route_scenery import dds_mips
 from research_quality_sources import save
 from verify_track import scan
+from authored_vegetation import canopy_peaks
 
 
 CATEGORIES = {"VEGETATION(TB)": (.30, 700.), "GENERIC": (.18, 1000.),
               "INFRASTRUCTURE": (.60, 2000.), "INFRASTRUCTURE(TB)": (.40, 2000.),
               "WATERBODY": (1., 2000.)}
 OUTPUT = ROOT / "gis/landsd_scenery"
+ROADSIDE_TREE_BAND_M = 35.
+
+
+def prepare_authored_trees(output, prepared):
+    """Replace scanned crowns using their canopy maxima and mapped clearance."""
+    terrain = Terrain(MASTER / "hk_terrain_5m.npz")
+    bounds = shape(prepared["road_reference"]["replacement_mask_game_xz"])
+    coverage = geo.transform(bounds, lambda xy: xy * [1, -1] + ORIGIN)
+    roads, buildings = [], []
+    for region in prepared["road_reference"]["roads_grid_sha256"]:
+        folder = MASTER / "regions" / region.replace("hk_full_", "HK_").upper()
+        records = json.loads((folder / "roads_grid.json").read_text(encoding="utf-8"))["roads"]
+        roads.append(road_surfaces(records, coverage)[0])
+        footprints = json.loads((folder / "building_footprints_grid.json").read_text(encoding="utf-8"))["buildings"]
+        buildings.extend(polygon for row in footprints if coverage.intersects(polygon := shape(row["geometry"])))
+    road = geo.transform(geo.union_all(roads), lambda xy: xy - ORIGIN)
+    band = road.buffer(ROADSIDE_TREE_BAND_M)
+    geo.prepare(band)
+    forbidden = road.buffer(1.).union(geo.transform(geo.union_all(buildings), lambda xy: xy - ORIGIN))
+    points, removed = [], {}
+    for row in prepared["meshes"]:
+        if row["category"] != "VEGETATION(TB)":
+            continue
+        with np.load(output / row["file"]) as data:
+            vertices, faces = data["vertices"], data["faces"]
+        centres = vertices[faces].mean(axis=1)
+        indices = np.flatnonzero(geo.intersects_xy(band, centres[:, 0], centres[:, 1]))
+        if len(indices):
+            removed[row["name"]] = indices
+            points.append(vertices[np.unique(faces[indices])])
+    np.savez_compressed(output / "roadside_vegetation_faces.npz", **removed)
+    locations = canopy_peaks(np.concatenate(points), lambda xy: terrain.height(xy + ORIGIN), forbidden) if points else []
+    locations = [row for row in locations if geo.intersects_xy(band, *row["xy"])]
+    textures = ROOT / "driving_test/finish_pass/textures"
+    for name in ("hk_foliage_sprays.png", "hk_bark_photo.png"):
+        shutil.copy2(textures / name, output / "textures" / name)
+    save(output / "authored_trees.json", {"placement": "One-metre native canopy maxima, five-metre spacing, mapped road/roof exclusion",
+          "locations": locations, "roadside_band_m": ROADSIDE_TREE_BAND_M, "source_vegetation_batches": len(points),
+          "source_faces_replaced": sum(map(len, removed.values())),
+          "texture_sources": {name: digest(textures / name) for name in ("hk_foliage_sprays.png", "hk_bark_photo.png")}})
+    print(f"Prepared {len(locations)} source-canopy tree placements", flush=True)
 
 
 def prepare(source, surfaces, output):
@@ -158,6 +201,7 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     staged = args.output.parent / "landsd_scenery_work"
     prepare(args.source, args.surfaces, staged)
+    prepare_authored_trees(staged, json.loads((staged / "prepared.json").read_text(encoding="utf-8")))
     subprocess.run([str(args.blender), "--background", "--factory-startup", "--python-exit-code", "1",
                         "--python", str(ROOT / "scripts/build_landsd_scenery.py"), "--", str(staged)], check=True)
     model = staged / "landsd_kowloon_scenery.kn5"

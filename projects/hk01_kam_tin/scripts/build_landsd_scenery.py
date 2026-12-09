@@ -1,5 +1,5 @@
 """Export the prepared LandsD scenery with Blender's UV-preserving decimator."""
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 from pathlib import Path
 import sys
@@ -10,6 +10,26 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from kn5_test_writer import export
+from authored_vegetation import tree_variant
+
+
+def mesh_object(name, vertices, faces, uv, material, lodout, smooth=False):
+    mesh = bpy.data.meshes.new(name)
+    mesh.vertices.add(len(vertices))
+    mesh.vertices.foreach_set("co", vertices.ravel())
+    mesh.loops.add(faces.size)
+    mesh.loops.foreach_set("vertex_index", faces.ravel())
+    mesh.polygons.add(len(faces))
+    mesh.polygons.foreach_set("loop_start", np.arange(0, faces.size, 3))
+    mesh.polygons.foreach_set("loop_total", np.full(len(faces), 3))
+    mesh.update()
+    mesh.uv_layers.new(name="UVMap").uv.foreach_set("vector", uv[faces.ravel()].ravel())
+    mesh.materials.append(material)
+    mesh.polygons.foreach_set("use_smooth", np.full(len(faces), smooth))
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    obj["lodout"] = lodout
+    return obj
 
 
 def main():
@@ -23,23 +43,19 @@ def main():
         materials[row["name"]] = material
     objects, records = [], []
     counts = Counter()
+    trees = json.loads((folder / "authored_trees.json").read_text(encoding="utf-8"))
+    with np.load(folder / "roadside_vegetation_faces.npz") as data:
+        removed = dict(data)
     for row in prepared["meshes"]:
         with np.load(folder / row["file"]) as data:
             vertices, faces, uv = data["vertices"], data["faces"], data["uv"]
-        mesh = bpy.data.meshes.new(row["name"])
-        mesh.vertices.add(len(vertices))
-        mesh.vertices.foreach_set("co", vertices.ravel())
-        mesh.loops.add(faces.size)
-        mesh.loops.foreach_set("vertex_index", faces.ravel())
-        mesh.polygons.add(len(faces))
-        mesh.polygons.foreach_set("loop_start", np.arange(0, faces.size, 3))
-        mesh.polygons.foreach_set("loop_total", np.full(len(faces), 3))
-        mesh.update()
-        mesh.uv_layers.new(name="UVMap").uv.foreach_set("vector", uv[faces.ravel()].ravel())
-        mesh.materials.append(materials[row["material"]])
-        obj = bpy.data.objects.new(row["name"], mesh)
-        bpy.context.scene.collection.objects.link(obj)
-        obj["lodout"] = row["lodout_m"]
+        if row["name"] in removed:
+            faces = np.delete(faces, removed[row["name"]], axis=0)
+            used, indices = np.unique(faces, return_inverse=True)
+            vertices, faces, uv = vertices[used], indices.reshape(-1, 3), uv[used]
+        if not len(faces):
+            continue
+        obj = mesh_object(row["name"], vertices, faces, uv, materials[row["material"]], row["lodout_m"])
         obj["cast_shadows"] = row["category"] != "WATERBODY"
         bpy.context.view_layer.objects.active = obj
         obj.select_set(True)
@@ -60,11 +76,44 @@ def main():
         records.append({"name": row["name"], "triangles": count, "source_triangles": row["source_triangles"]})
         if len(records) % 50 == 0:
             print(f"Built {len(records)}/{len(prepared['meshes'])} scenery batches", flush=True)
-    texture_rows = [(row["name"], Path(row["texture"]).name) for row in prepared["materials"]]
-    textures = [(Path(row["texture"]).name, folder / row["texture"]) for row in prepared["materials"]]
+    variants = [tree_variant(5500+i) for i in range(8)]
+    batches = defaultdict(lambda: [[], [], [], 0])
+    for index, row in enumerate(trees["locations"]):
+        rng = np.random.default_rng(8400+index)
+        angle = rng.uniform(0., np.pi*2.)
+        height = row["height_m"]
+        rotation = np.array([[np.cos(angle), -np.sin(angle), 0.],
+                             [np.sin(angle), np.cos(angle), 0.], [0., 0., 1.]])
+        scale = np.diag([height*rng.uniform(.85, 1.1), height*rng.uniform(.85, 1.1), height])
+        origin = np.r_[row["xy"], row["ground_z_m"]-.03]
+        cell = tuple(np.floor(origin[:2]/100.).astype(int))
+        for kind, (vertices, faces, uv) in zip(("FOLIAGE", "BARK"), variants[index % 8]):
+            batch = batches[(*cell, kind)]
+            batch[0].append(vertices @ (rotation @ scale).T + origin)
+            batch[1].append(faces+batch[3])
+            batch[2].append(uv)
+            batch[3] += len(vertices)
+    for kind, texture in (("FOLIAGE", "hk_foliage_sprays.png"), ("BARK", "hk_bark_photo.png")):
+        name = "HK_AUTHORED_"+kind
+        materials[name] = bpy.data.materials.new(name)
+        prepared["materials"].append({"name": name, "texture": "textures/"+texture})
+    for (x, y, kind), batch in sorted(batches.items()):
+        obj = mesh_object(f"HK_TREES_{kind}_{x}_{y}", np.vstack(batch[0]), np.vstack(batch[1]),
+                          np.vstack(batch[2]), materials["HK_AUTHORED_"+kind], 700., kind == "BARK")
+        objects.append(obj)
+        counts["AUTHORED_"+kind] += sum(len(f) for f in batch[1])
+    used_materials = {obj.data.materials[0].name for obj in objects}
+    texture_rows = [(row["name"], Path(row["texture"]).name) for row in prepared["materials"]
+                    if row["name"] in used_materials]
+    textures = [(Path(row["texture"]).name, folder / row["texture"]) for row in prepared["materials"]
+                if row["name"] in used_materials]
     settings = {name: {"ambient": .35, "diffuse": .65, "specular": .01} for name in materials}
+    settings["HK_AUTHORED_FOLIAGE"].update(shader="ksPerPixelAT", alpha_ref=.45, ambient=.45, diffuse=.55)
     result = export(folder / "landsd_kowloon_scenery.kn5", objects, texture_rows, textures, [], settings)
     (folder / "decimation_report.json").write_text(json.dumps({"categories": dict(counts), "meshes": records,
+                                                              "authored_trees": len(trees["locations"]),
+                                                              "roadside_band_m": trees["roadside_band_m"],
+                                                              "source_vegetation_faces_replaced": trees["source_faces_replaced"],
                                                               "triangles": result["triangles"]}, indent=2), encoding="utf-8")
     print(json.dumps({"triangles": result["triangles"], "categories": dict(counts)}, indent=2))
 

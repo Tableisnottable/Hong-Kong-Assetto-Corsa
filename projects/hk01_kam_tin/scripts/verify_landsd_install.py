@@ -113,6 +113,10 @@ def verify(ac_root, surface_folder):
     models_valid = (len(names) == len(set(names)) and all((installed / name).is_file() for name in names)
                     and all(" =" not in line and "= " not in line
                             for line in models_ini.read_text(encoding="utf-8").splitlines() if "=" in line))
+    scenery_report = json.loads((installed / "landsd_scenery_report.json").read_text(encoding="utf-8"))
+    build_report = json.loads((installed / "build_report.json").read_text(encoding="utf-8"))
+    scenery_categories = scenery_report.get("categories", {})
+    build_scenery = build_report.get("landsd_scenery", {})
     report = {"track": TRACK, "installed_files_verified": len(manifest["files"]),
               "model_list_references_verified": len(names), "model_list_valid": models_valid,
               "installed_surface_models_match_prepared": surface_hashes_match,
@@ -124,6 +128,15 @@ def verify(ac_root, surface_folder):
               "outer_boundary_seams": seams,
               "supported_road_height_range_m": [min_clearance, max_clearance],
               "surface_preparation_sha256": digest(surface_folder / "prepared.json"),
+              "installed_roadside_scenery_sha256": digest(installed / "landsd_kowloon_scenery.kn5"),
+              "installed_roadside_scenery_triangles": scenery_report["triangles"],
+              "installed_roadside_scenery_categories": scenery_categories,
+              "installed_roadside_scenery_mesh_nodes": build_scenery.get("mesh_nodes"),
+              "installed_roadside_scenery_texture_gpu_payload_bytes": build_scenery.get("texture_gpu_payload_bytes"),
+              "installed_authored_roadside_trees": scenery_report.get("authored_trees", 0),
+              "installed_authored_tree_roadside_band_m": scenery_report.get("roadside_band_m"),
+              "installed_source_canopy_faces_replaced": scenery_report.get("source_vegetation_faces_replaced", 0),
+              "installed_build_scenery_triangles": build_report["landsd_scenery"]["triangles"],
               "file_integrity_passed": models_valid and surface_hashes_match,
               "road_geometry_passed": not failures and bool(samples) and not steep and seams["passed"],
               "passed": not failures and models_valid and surface_hashes_match and bool(samples)
@@ -139,6 +152,16 @@ def main():
     parser.add_argument("--report", type=Path, default=ROOT / "reports/landsd_baseline_verification.json")
     args = parser.parse_args()
     report = verify(args.ac_root, args.surfaces)
+    if args.report.is_file():
+        previous = json.loads(args.report.read_text(encoding="utf-8"))
+        for key in ("build", "automated_regression_tests_passed", "launch", "previews"):
+            if key in previous:
+                report[key] = previous[key]
+    installed_build = json.loads((args.ac_root / "content/tracks" / TRACK / "build_report.json").read_text(encoding="utf-8"))
+    report["build"] = {key: installed_build[key] for key in
+                        ("version", "region_count", "road_line_km_rounded_from_region_metadata",
+                         "triangles", "model_bytes", "official_buildings", "landsd_surfaces",
+                         "landsd_scenery") if key in installed_build}
     save(args.report, report)
     print(json.dumps(report, indent=2))
     return 0 if report["passed"] else 1

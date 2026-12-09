@@ -8,8 +8,10 @@ and 31 route records for future authoring.
 The **Lands Department 3D Visualisation Map** is the accepted scenery baseline.
 The first textured conversion covers two adjoining Kowloon sheets around the
 starting area, with source façades, photographed ground and terrain-fitted
-road collision. Native vegetation, infrastructure and roadside objects are
-included in the combined local build.
+road collision. Its street-level vegetation pass places individually modelled
+trees against LandsD canopy measurements and replaces scanned tree surfaces
+along roads. Native vegetation, infrastructure and other roadside objects
+remain in the combined local build.
 [LandsD baseline and build instructions](projects/hk01_kam_tin/LANDSD_BASELINE.md)
 
 ## Build and drive / 安裝及試玩
@@ -31,8 +33,8 @@ road connections, detailed roadside scenery and verified driving-test routes
 still need authoring. The detailed-area lane-support and boundary-height
 checks pass. The latest road conversion extends the detailed-area joins to
 moderate-grade terrain and passes its local slope check. The December 10 combined build reached the
-physics engine in about 33.8 seconds while a Blender preview was rendering.
-Actual driving, visual comparison and
+physics engine and received session information in 26.3 seconds. Actual
+driving, visual comparison and
 performance benchmarking remain open.
 
 An optional Lands Department building pass replaces matching blockout
@@ -41,7 +43,7 @@ source downloads. It retains native building elevations and records source
 hashes and alignment exceptions. The first textured Kowloon conversion and
 the reviewed Kam Tin models use retained source façade and roof atlases.
 Scenery outside the converted source areas uses the existing regional
-building layers. Plain fallback buildings, angular scanned vegetation,
+building layers. Distant scanned vegetation, plain fallback buildings,
 stretched source meshes and street lighting still need refinement.
 [Build the official building pass](projects/hk01_kam_tin/REGIONAL_TRACKS.md#official-building-geometry)
 

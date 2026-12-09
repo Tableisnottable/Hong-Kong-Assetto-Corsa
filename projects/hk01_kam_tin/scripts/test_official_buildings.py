@@ -10,12 +10,33 @@ from shapely.geometry import box, mapping
 
 from build_official_buildings import (IMPORT_ORIGIN, projected_building_footprint,
                                       select_replacements, source_buildings, textured_attributes)
+from authored_vegetation import canopy_peaks, tree_variant
 from kn5_test_writer import export_arrays
 from package_hong_kong_map import ORIGIN, transform_region, write_models_ini
 from verify_track import scan
 
 
 class OfficialBuildingTests(unittest.TestCase):
+    def test_source_trees_are_spaced_and_exclude_roads_and_roofs(self):
+        points = np.array([[x, y, z] for x in range(-12, 13) for y in range(-12, 13)
+                           for z in (8., 8.4, 8.8)])
+        import shapely as geo
+        forbidden = geo.union_all([geo.box(-2, -20, 2, 20).buffer(1.),
+                                   geo.box(6, 6, 10, 10)])
+        rows = canopy_peaks(points, lambda xy: np.zeros(len(xy)), forbidden)
+        self.assertTrue(rows)
+        self.assertTrue(all(4. <= row["height_m"] <= 40. for row in rows))
+        self.assertTrue(all(abs(row["xy"][0]) > 3. for row in rows))
+        self.assertTrue(all(not forbidden.covers(geo.Point(row["xy"]))
+                            for row in rows))
+        self.assertTrue(all(np.linalg.norm(np.asarray(a["xy"])-b["xy"]) >= 5.
+                            for i, a in enumerate(rows) for b in rows[i+1:]))
+        leaf, bark = tree_variant(12, sprays=12)
+        self.assertEqual(leaf[1].shape[1], 3)
+        self.assertEqual(bark[1].shape[1], 3)
+        self.assertGreater(leaf[0][:, 2].max(), .85)
+        self.assertGreater(bark[0][:, 2].max(), .7)
+
     def test_projected_geometry_preserves_open_courtyard(self):
         triangles = []
         for x0, y0, x1, y1 in ((0, 0, 2, 10), (8, 0, 10, 10), (2, 8, 8, 10)):

@@ -52,6 +52,13 @@ def main():
             texture = material.node_tree.nodes.new("ShaderNodeTexImage")
             texture.image = images[diffuse]
             material.node_tree.links.new(texture.outputs["Color"], bsdf.inputs["Base Color"])
+            if item["shader"] == "ksPerPixelAT":
+                cutoff = material.node_tree.nodes.new("ShaderNodeMath")
+                cutoff.operation = "GREATER_THAN"
+                cutoff.inputs[1].default_value = item["props"]["ksAlphaRef"][0]
+                material.node_tree.links.new(texture.outputs["Alpha"], cutoff.inputs[0])
+                material.node_tree.links.new(cutoff.outputs[0], bsdf.inputs["Alpha"])
+                material.surface_render_method = "DITHERED"
             materials.append(material)
         for _, node in model.root.walk():
             if node.kind != 2 or not node.payload[1]:

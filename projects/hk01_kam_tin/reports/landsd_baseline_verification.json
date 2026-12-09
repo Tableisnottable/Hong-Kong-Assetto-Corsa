@@ -25,6 +25,23 @@
     108.60121743990757
   ],
   "surface_preparation_sha256": "9aa7c51455249db3da803370f685d6c8f33bece1afd1280a3b11b8369d7df0db",
+  "installed_roadside_scenery_sha256": "5fa5478002b097df3279aae1fb2bc37708b6e40bec51d7762262791876a53f40",
+  "installed_roadside_scenery_triangles": 2189844,
+  "installed_roadside_scenery_categories": {
+    "GENERIC": 1144998,
+    "INFRASTRUCTURE": 56501,
+    "INFRASTRUCTURE(TB)": 144620,
+    "VEGETATION(TB)": 432589,
+    "WATERBODY": 29,
+    "AUTHORED_BARK": 74130,
+    "AUTHORED_FOLIAGE": 338880
+  },
+  "installed_roadside_scenery_mesh_nodes": 1847,
+  "installed_roadside_scenery_texture_gpu_payload_bytes": 497805672,
+  "installed_authored_roadside_trees": 353,
+  "installed_authored_tree_roadside_band_m": 35.0,
+  "installed_source_canopy_faces_replaced": 1858558,
+  "installed_build_scenery_triangles": 2189844,
   "file_integrity_passed": true,
   "road_geometry_passed": true,
   "passed": true,
@@ -32,8 +49,9 @@
   "build": {
     "version": "0.3.1-single-map-photographed-surfaces-official-buildings-landsd-surfaces-scenery",
     "region_count": 55,
-    "triangles": 20373841,
-    "model_bytes": 3507730773,
+    "road_line_km_rounded_from_region_metadata": 4648.9,
+    "triangles": 20229673,
+    "model_bytes": 3492662614,
     "official_buildings": {
       "source_models": 6326,
       "official_buildings": 5435,
@@ -46,27 +64,36 @@
       },
       "textured_buildings": 886
     },
+    "landsd_surfaces": {
+      "sheets": [
+        "11-NW-20B",
+        "11-NW-20D",
+        "transition_collar"
+      ],
+      "road_triangles": 120858,
+      "transition_width_m": 35
+    },
     "landsd_scenery": {
-      "triangles": 2334012,
-      "mesh_nodes": 1957,
-      "texture_gpu_payload_bytes": 512485904
+      "triangles": 2189844,
+      "mesh_nodes": 1847,
+      "texture_gpu_payload_bytes": 497805672
     }
   },
-  "automated_regression_tests_passed": 30,
+  "automated_regression_tests_passed": 31,
   "launch": {
     "physics_engine_started": true,
     "session_info_received": true,
-    "initialization_seconds": 33.7909686,
+    "initialization_seconds": 26.3448535,
     "csp_version": "0.2.11",
-    "log_sha256": "921e89d69febd4a62cd0aab8cdd76571dfccc8e7d9038f3c7f67dc5ccd326bbd",
-    "visual_driving_fps": "Pending on-screen test. Desktop locked during verification."
+    "log_sha256": "6cc1c39db1e49150004ccedee6e0a364bcd2f25b585c005b10a1ac055e5d44ea",
+    "visual_driving_fps": "Pending on-screen test. Driving and FPS not measured."
   },
   "previews": {
     "renderer": "Blender 5.1 Cycles, 16 samples, independent preview lighting",
     "files": {
-      "01_driver_height.png": "d5570d2bfe5f8356c80f547fe4c4a62a2f636e5da1c0f0e9fff323363096206f",
-      "02_source_area.png": "32e9fc5db724595cae3ab8c8861a9761ea8d88ef21e8583d1ab31bc853537adb"
+      "01_driver_height.png": "e34cb8677b32df18b688c6bc0cfb05f9dff511cc8b31dcc4c078d7f8ec5f77c7",
+      "02_source_area.png": "48524ede4d9ad401cea75c783f4d0ac3dfe542e95c4e0ca3bfbaf15d3c50ab60"
     },
-    "review": "Textured buildings, source ground and roadside layers visible. Plain fallback buildings, angular vegetation and stretched scanned meshes remain."
+    "review": "Driver-height Blender preview shows cleaner authored roadside trees with retained distant hillside canopy. Some plain fallback buildings and stretched source meshes remain. Blender preview does not establish the in-game appearance."
   }
 }

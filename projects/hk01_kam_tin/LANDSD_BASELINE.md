@@ -51,10 +51,23 @@ connections need dedicated authoring and driving checks.
 
 The scenery conversion imports the original vegetation, infrastructure,
 waterbody and generic-object categories. It groups geometry into 100 m
-spatial batches and uses Blender's UV-preserving mesh decimation. Starting
-ratios are 30% for vegetation, 18% for generic objects, 60% for individual
-infrastructure and 40% for tiled infrastructure. Waterbody geometry retains
-its source triangle count.
+spatial batches and uses Blender's UV-preserving mesh decimation. The original
+canopy geometry remains across the wider photographed landscape. Within 35 m
+of mapped roads, elevated source canopy faces are replaced by individually
+placed, alpha-tested trees. Placement follows one-metre LandsD canopy maxima,
+with five-metre spacing and mapped building and road exclusions. Trunk height
+uses the nearby terrain model. The local Poly Haven leaf and bark textures are
+CC0 and source details are retained in `source/finish_library`.
+
+The latest roadside pass exports 353 authored trees and retains approximately
+433,000 triangles of nearby native vegetation. It also includes 1.14 million
+generic-object triangles, 201,000 infrastructure triangles and 29 waterbody
+triangles. The combined roadside model contains 2,189,844 triangles, 1,847
+mesh nodes and about 475 MiB of mipmapped GPU texture payload. This improves
+the street-level silhouettes in Blender previews while distant scanned
+vegetation remains visibly uneven. Some large plain fallback buildings,
+stretched source meshes, wall detail and night lighting also need further
+work. Blender previews do not establish the appearance inside Assetto Corsa.
 
 Roadside textures use BC1/DXT1 mipmaps at up to 2,048 pixels. Draw distances
 start at 700 m for vegetation, 1,000 m for generic objects and 2,000 m for
@@ -74,13 +87,17 @@ the repository root. The commands use the retained official tile index.
 python projects/hk01_kam_tin/scripts/collect_visualisation_tiles.py --sheet 11-NW-20B --sheet 11-NW-20D
 python projects/hk01_kam_tin/scripts/build_official_buildings.py --textured-root projects/hk01_kam_tin/source/full_map_visualisation/extracted --output projects/hk01_kam_tin/gis/official_textured_buildings
 python projects/hk01_kam_tin/scripts/build_landsd_surfaces.py
+python projects/hk01_kam_tin/scripts/fetch_finish_assets.py
+python projects/hk01_kam_tin/scripts/prepare_finish_pass.py
 python projects/hk01_kam_tin/scripts/prepare_landsd_scenery.py
 $acRoot = 'C:/Program Files (x86)/Steam/steamapps/common/assettocorsa'
 python projects/hk01_kam_tin/scripts/package_hong_kong_map.py --photographed-surfaces --official-buildings projects/hk01_kam_tin/gis/official_textured_buildings --landsd-surfaces projects/hk01_kam_tin/gis/landsd_surfaces --landsd-scenery projects/hk01_kam_tin/gis/landsd_scenery --install-root $acRoot
 ```
 
 Download chunks, source archives, extracted data, Blender intermediates,
-textures, KN5 models and game packages stay local. The download collector
+textures, KN5 models and game packages stay local. The finish asset collector
+downloads the cited Poly Haven sources before producing the foliage textures.
+The visualisation download collector
 retains previously prepared sheets when adding another sheet. Scenery
 preparation retains per-source checkpoints under `gis/landsd_scenery_work`
 for retries, with source hashes and conversion settings checked before reuse.
@@ -94,18 +111,20 @@ below 0.5 mm for float32 polygon cuts. No road triangles exceed 25 degrees.
 The interior maximum is approximately 17.55 degrees. These checks cover the
 converted Kowloon area and its transition extensions.
 
-The native roadside layer contains 2,334,012 triangles, 1,957 mesh nodes
-and 250 mipmapped textures. Its embedded GPU texture payload is approximately
-489 MiB. Three source primitives were excluded for unsupported material data.
-The conversion still shows angular scanned trees, stretched ground objects
-and plain fallback buildings in driver-height Blender previews. Authoring
-street-level vegetation, walls, kerbs and lighting remains open.
+The local street-level vegetation pass contains 353 source-positioned authored
+trees within 35 m of mapped roads and replaces more than 1.8 million nearby
+source canopy faces. The complete roadside layer has 2,189,844 triangles,
+1,847 mesh nodes and approximately 475 MiB of embedded texture payload.
+Roadside tree silhouettes look substantially cleaner in the driver-height
+Blender preview. Distant scanned vegetation, some plain fallback buildings,
+stretched ground objects, walls, kerbs, lamp emitters and night lighting still
+need production work.
 
-The latest 61-model combined package contains about 20.37 million triangles
-and 3.51 GB of KN5 data. All 76 installed manifest entries passed hash checks.
-It reached Assetto Corsa's physics engine and received session information
-in approximately 33.8 seconds with CSP 0.2.11. Blender was also rendering
-during that launch, so repeat the timing under benchmark conditions.
+The latest 61-model combined package contains 20,229,673 triangles and
+3,492,662,614 bytes of KN5 data. All 76 installed manifest entries passed
+hash checks. It reached Assetto Corsa's physics engine and received session
+information in approximately 26.3 seconds with CSP 0.2.11. On-screen driving
+and frame-rate measurements remain pending.
 The installation and launch checks are retained
 in the [verification report](reports/landsd_baseline_verification.json).
 On-screen driving and actual frame-rate measurements remain pending.
