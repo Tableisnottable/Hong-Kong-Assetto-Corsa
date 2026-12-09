@@ -51,7 +51,7 @@
     "region_count": 55,
     "road_line_km_rounded_from_region_metadata": 4648.9,
     "triangles": 23063373,
-    "model_bytes": 4972778593,
+    "model_bytes": 5115122785,
     "official_buildings": {
       "source_models": 6956,
       "official_buildings": 5891,
@@ -62,7 +62,13 @@
         "road_alignment_needs_review": 207,
         "partial_osm_building_overlap": 292
       },
-      "textured_buildings": 1495
+      "textured_buildings": 1495,
+      "start_detail": {
+        "radius_m": 230.0,
+        "texture_limit_px": 2048,
+        "atlases": 84,
+        "atlas_payload_bytes": 189793648
+      }
     },
     "landsd_surfaces": {
       "sheets": [
@@ -85,9 +91,9 @@
   "launch": {
     "physics_engine_started": true,
     "session_info_received": true,
-    "initialization_seconds": 19.4716727,
+    "initialization_seconds": 19.341836100000002,
     "csp_version": "0.2.11",
-    "log_sha256": "be5dac4a81864550485b305dea0e49fc61ead95793ad112268838ee9f488884b",
+    "log_sha256": "ab27e034c734b821c0d24c9b6302ec107661cde0fa9b2ea1271f02a67330280e",
     "visual_driving_fps": "Pending on-screen test. Driving and FPS not measured."
   },
   "previews": {
@@ -97,6 +103,21 @@
       "02_source_area.png": "0cf61d7de0451563560008714955f2ed13972b1d2237f1409d8af6290dfe983f",
       "03_sheung_shing_street.png": "31bcd9c145a903f95858c0eaba68f1f2a1fafc9b76a1eaae5638e38728e4bceb"
     },
-    "review": "Blender previews use the four-sheet export. Source roofs and facades are visible. The close street-side view still shows soft facade textures, and the spawn view shows fallback buildings and rough scanned walls. In-game visual validation remains pending."
+    "review": "Blender previews use the four-sheet export. Source roofs and facades are visible. The close street-side view still shows soft facade textures, and the spawn view shows fallback buildings and rough scanned walls. In-game visual validation remains pending.",
+    "build": "Four-sheet export before higher-resolution atlases"
+  },
+  "facade_texture_review": {
+    "source_model": "B370742015601063A0",
+    "previous_dimensions_px": [
+      1024,
+      1024
+    ],
+    "installed_dimensions_px": [
+      2048,
+      2048
+    ],
+    "additional_model_bytes": 142344192,
+    "comparison_sha256": "dcd76e8948f9fbbf9f2e1bc7f4a9ffaa50090ce7cae2049a18b439cc1207a408",
+    "scope": "Same-scale DDS texture crop"
   }
 }

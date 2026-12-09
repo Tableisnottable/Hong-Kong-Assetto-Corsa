@@ -25,6 +25,7 @@ OUTPUT = ROOT / "gis/official_buildings"
 DEFAULT_SOURCES = (ROOT / "source/chung_ngai_detail/extracted",
                    ROOT / "source/map_build_full_loop/extracted")
 TEXTURED_REVIEW = ROOT / "gis/building_review/prepared.json"
+START_DETAIL_RADIUS_M = 230.
 
 
 def read(path):
@@ -211,6 +212,9 @@ def build(folders, regions, output, textured_folders=(), texture_cache=None):
                             ("GOV_BUILDINGS", (grey, grey, grey))):
         Image.new("RGB", (4, 4), color).save(base_textures[material])
     results, provenance = [], []
+    primary = regions[0]
+    spawn = scan(primary["model"], full=False, require_spawns=False)["logical_nodes"]["AC_PIT_0"]["matrix"]
+    start = geo.Point(primary["origin"] + np.array([spawn[12], -spawn[14]]))
     textured_candidates = []
     textured_rejections = Counter()
     if TEXTURED_REVIEW.is_file():
@@ -290,13 +294,23 @@ def build(folders, regions, output, textured_folders=(), texture_cache=None):
             meshes.append((*mesh[:4], True, True, 8000.))
             official_triangles += len(mesh[2])
         textured_groups = defaultdict(list)
+        high_detail_textures = set()
         for candidate in textured:
             texture_hashes = set()
+            near_start = row is primary and candidate["footprint"].distance(start) <= START_DETAIL_RADIUS_M
             for part in candidate["parts"]:
                 image = part["image"]
                 source_hash = digest(image)
                 factor = np.asarray(part["color"][:3], dtype=float)
-                key = hashlib.sha256((source_hash + repr(factor.tolist())).encode()).hexdigest()
+                limit = 1024
+                if near_start:
+                    with Image.open(image) as source:
+                        if max(source.size) > limit:
+                            limit = 2048
+                cache_input = source_hash + repr(factor.tolist())
+                if limit == 2048:
+                    cache_input += ":bc1-2048"
+                key = hashlib.sha256(cache_input.encode()).hexdigest()
                 texture_path = textures.get("FACADE_" + key[:16])
                 cached_texture = texture_cache / ("facade_" + key[:16] + ".dds") if texture_cache else None
                 if texture_path is None and cached_texture is not None and cached_texture.is_file():
@@ -307,7 +321,7 @@ def build(folders, regions, output, textured_folders=(), texture_cache=None):
                     texture_path = output / ("facade_" + key[:16] + ".dds")
                     with Image.open(image) as source:
                         prepared_texture = source.convert("RGB")
-                        prepared_texture.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+                        prepared_texture.thumbnail((limit, limit), Image.Resampling.LANCZOS)
                     # Base-colour factors multiply linear RGB in glTF.
                     pixels = np.asarray(prepared_texture, dtype=float) / 255.
                     linear = np.where(pixels <= .04045, pixels / 12.92, ((pixels + .055) / 1.055) ** 2.4)
@@ -319,6 +333,8 @@ def build(folders, regions, output, textured_folders=(), texture_cache=None):
                     prepared_texture = prepared_texture.resize(dimensions, Image.Resampling.LANCZOS)
                     dds_mips(prepared_texture, texture_path)
                     textures["FACADE_" + key[:16]] = texture_path
+                if limit == 2048:
+                    high_detail_textures.add(texture_path)
                 texture_hashes.add(digest(texture_path))
                 textured_groups[key].append(textured_attributes(part))
             provenance.append({"id": candidate["id"], "georef_no": candidate["georef_no"],
@@ -351,6 +367,8 @@ def build(folders, regions, output, textured_folders=(), texture_cache=None):
                         "official_buildings": len(accepted) + len(textured),
                         "textured_buildings": len(textured), "osm_footprints_replaced": len(replaced),
                         "remaining_fallback_buildings": count, "official_triangles": official_triangles,
+                        "high_detail_atlases": len(high_detail_textures),
+                        "high_detail_atlas_payload_bytes": sum(p.stat().st_size - 128 for p in high_detail_textures),
                         "triangles": checks["triangles"], "mesh_nodes": checks["mesh_nodes"],
                         "bytes": checks["file_bytes"]})
         print(f"Verified {row['id']}: {len(accepted) + len(textured)} official buildings "
@@ -362,6 +380,9 @@ def build(folders, regions, output, textured_folders=(), texture_cache=None):
                 "textured_buildings": sum(r["textured_buildings"] for r in results),
                 "osm_footprints_replaced": sum(r["osm_footprints_replaced"] for r in results),
                 "official_triangles": sum(r["official_triangles"] for r in results),
+                "start_detail": {"radius_m": START_DETAIL_RADIUS_M, "texture_limit_px": 2048,
+                                 "atlases": sum(r["high_detail_atlases"] for r in results),
+                                 "atlas_payload_bytes": sum(r["high_detail_atlas_payload_bytes"] for r in results)},
                 "models": results, "buildings": provenance, "skipped": skipped,
                 "skip_reasons": dict(Counter(row["reason"] for row in skipped)),
                 "textured_variant_rejections": dict(textured_rejections),

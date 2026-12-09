@@ -8,6 +8,8 @@ and 31 route records for future authoring.
 The **Lands Department 3D Visualisation Map** is the accepted scenery baseline.
 Four adjoining Kowloon sheets around the starting area use textured LandsD
 façades and roofs, photographed ground and terrain-fitted road collision.
+Buildings near the Practice start use higher-resolution LandsD textures
+where the source supports them.
 Individually modelled roadside trees follow LandsD canopy measurements.
 The build also includes native vegetation, infrastructure and other roadside
 objects from the source sheets.

@@ -14,9 +14,11 @@ Sheets `11-NW-20A` through `11-NW-20D` cover a 1,500 × 1,200 m area in Kowloon,
 including the full map's current starting position. The local source archives
 pass ZIP CRC checks and have retained SHA-256 hashes. The building conversion
 uses the original positions, heights, façade textures, roof textures and UVs.
-It exports BC1/DXT1 textures with complete mip chains and a 1,024-pixel
-building-texture limit. Scenery outside these sheets continues through the
-existing territory-wide regional models.
+It exports BC1/DXT1 textures with complete mip chains. Within 230 m of the
+Practice starting point, source atlases larger than 1,024 pixels can use
+up to 2,048 pixels. Other buildings use the 1,024-pixel cap. The converter
+keeps the original UVs and uses separate cache entries for the two sizes.
+Scenery outside these sheets continues through the regional models.
 
 The building pass accepts 5,891 official models across the cached
 Kowloon and Kam Tin sources. It textures 1,495 of them, including 1,469 in the
@@ -111,9 +113,10 @@ The interior maximum is approximately 18.21 degrees. These checks cover the
 converted Kowloon area and its transition extensions.
 
 The 63-model combined package contains 23,063,373 triangles and about
-4.97 GB of KN5 data. All 78 installed manifest entries passed hash checks.
+5.12 GB of KN5 data. The 84 higher-resolution building atlases add about
+136 MiB to the package. All 78 installed manifest entries passed hash checks.
 The background launch reached the physics engine and received session
-information, with an initialization time of 19.5 seconds on CSP 0.2.11.
+information, with an initialization time of 19.3 seconds on CSP 0.2.11.
 The installation and launch checks are retained
 in the [verification report](reports/landsd_baseline_verification.json).
 On-screen visual review, driving and frame-rate measurements remain pending.

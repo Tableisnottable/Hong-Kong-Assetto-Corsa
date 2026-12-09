@@ -416,6 +416,8 @@ def build(rows, output, official_folder=None, photographed_surfaces=False, surfa
             ("source_models", "official_buildings",
              "osm_footprints_replaced", "official_triangles", "skip_reasons")}
         report["official_buildings"]["textured_buildings"] = official.get("textured_buildings", 0)
+        if "start_detail" in official:
+            report["official_buildings"]["start_detail"] = official["start_detail"]
     if detailed:
         report["landsd_surfaces"] = {"sheets": [row["sheet"] for row in detailed["models"]],
                                     "road_triangles": len(detailed["road_triangles"]),
