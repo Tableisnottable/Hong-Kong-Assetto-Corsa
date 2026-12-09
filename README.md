@@ -23,6 +23,14 @@ road connections, detailed street scenery and verified driving-test routes
 still need authoring. The build checks the models and starting position
 offline. In-game loading, driving and performance await testing.
 
+An optional Lands Department building pass replaces matching blockout
+buildings with complete official 3D geometry in areas covered by the local
+source downloads. It retains native building elevations and records source
+hashes and alignment exceptions. These models supply building shapes with
+plain source-grey materials. Street-level façade materials, ground seams
+and roadside details need further authoring.
+[Build the official building pass](projects/hk01_kam_tin/REGIONAL_TRACKS.md#official-building-geometry)
+
 The detailed **431 m section between Kam Tin checkpoints 1 and 2** has its
 own source-fitted Blender road. **Route Twisk RWE / Repack Test** is the
 visual benchmark. [Kam Tin pilot road](projects/hk01_kam_tin/PILOT_ROAD.md)
@@ -158,7 +166,9 @@ guide](docs/kmb_bus_test.md) and [local bus tools](projects/kmb_bus_tools/README
 
 ## Kam Tin regional map / 錦田區域地圖
 
-The long-term goal is real-scale Hong Kong driving, delivered as separate regional tracks using shared geographic data. Whole-territory road references are not a finished, seamless game world.
+The long-term goal is real-scale Hong Kong driving in one free-roam track.
+Regional models share geographic coordinates and load together in the
+combined map. Road connections and street-level scenery remain in development.
 
 - Regional authoring uses Hong Kong 1980 Grid coordinates (EPSG:2326), with one Blender unit per metre.
 - The historical v0.5 comparison build added photographed asphalt and ground, worn paint, cutout foliage and visual safety rails while retaining the baseline collision and spawns.

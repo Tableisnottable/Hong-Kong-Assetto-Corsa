@@ -59,8 +59,15 @@ def regional_inputs(source):
     return rows
 
 
-def transform_region(row, destination, primary):
+def transform_region(row, destination, primary, replace_buildings=False):
     model = Kn5(row["model"])
+    replaced_nodes = 0
+    if replace_buildings:
+        if any(node.name.startswith("BLDG_") and parent != model.root.name
+               for parent, node in model.root.walk()):
+            raise ValueError("Building replacement expects flat regional building nodes")
+        replaced_nodes = sum(node.name.startswith("BLDG_") for node in model.root.children)
+        model.root.children = [node for node in model.root.children if not node.name.startswith("BLDG_")]
     offset = np.r_[row["origin"][0] - ORIGIN[0], 0., ORIGIN[1] - row["origin"][1]]
     road_triangles = []
     spawns = {}
@@ -136,6 +143,7 @@ def transform_region(row, destination, primary):
         "mesh_nodes": result["mesh_nodes"], "sha256": result["kn5_sha256"],
         "source_sha256": digest(row["model"]), "bytes": result["file_bytes"],
         "spawn_checks": spawn_checks, "collapsed_triangles_removed": collapsed_triangles,
+        "replaced_building_nodes": replaced_nodes,
     }
 
 
@@ -180,15 +188,51 @@ def draw_map(rows, output, spawn):
     return [west, south, east, north]
 
 
-def build(rows, output):
+def official_inputs(folder, rows):
+    if folder is None:
+        return None
+    verify_manifest(folder)
+    prepared = json.loads((folder / "prepared.json").read_text(encoding="utf-8"))
+    if prepared["origin_epsg2326"] != ORIGIN.tolist():
+        raise ValueError("Official buildings use a different map origin")
+    sources = {row["id"]: row for row in rows}
+    seen = set()
+    for row in prepared["models"]:
+        region = row["region"]
+        if region in seen or region not in sources:
+            raise ValueError(f"Duplicate or unavailable official scenery region: {region}")
+        seen.add(region)
+        if digest(sources[region]["model"]) != row["source_kn5_sha256"]:
+            raise ValueError(f"Rebuild official buildings for the changed source region: {region}")
+        path = folder / row["file"]
+        if path.parent.resolve() != folder.resolve() or digest(path) != row["sha256"]:
+            raise ValueError("Invalid official scenery model path/hash")
+        checks = scan(path, require_spawns=False)
+        if not checks["passed"] or checks["physical_mesh_hashes"]:
+            raise ValueError(f"Invalid official scenery: {checks['errors']}")
+    return prepared
+
+
+def build(rows, output, official_folder=None):
+    official = official_inputs(official_folder, rows)
+    replacements = {row["region"]: row for row in official["models"]} if official else {}
     output.mkdir()
     (output / "data").mkdir()
     (output / "ui").mkdir()
     results = []
     for index, row in enumerate(rows):
-        result = transform_region(row, output / (row["id"] + ".kn5"), primary=index == 0)
+        result = transform_region(row, output / (row["id"] + ".kn5"), primary=index == 0,
+                                  replace_buildings=row["id"] in replacements)
         results.append(result)
         print(f"Verified {index+1}/{len(rows)}: {row['id']}", flush=True)
+    regional_results = results.copy()
+    if official:
+        for row in official["models"]:
+            shutil.copy2(official_folder / row["file"], output / row["file"])
+            results.append({"model": row["file"], "sha256": row["sha256"],
+                            "triangles": row["triangles"], "mesh_nodes": row["mesh_nodes"],
+                            "bytes": row["bytes"], "role": "official_and_remaining_fallback_buildings"})
+        save(output / "official_buildings_report.json", official)
     models = configparser.ConfigParser()
     models.optionxform = str
     for index, row in enumerate(results):
@@ -198,7 +242,7 @@ def build(rows, output):
     for name in ("surfaces.ini", "lighting.ini"):
         shutil.copy2(rows[0]["folder"] / "data" / name, output / "data" / name)
     shutil.copy2(ROOT / "ATTRIBUTION.md", output / "ATTRIBUTION.md")
-    spawn = results[0]["spawn_checks"]["AC_PIT_0"]["position_m"]
+    spawn = regional_results[0]["spawn_checks"]["AC_PIT_0"]["position_m"]
     bounds = draw_map(rows, output, spawn)
     km = sum(float(json.loads((row["folder"] / "ui/ui_track.json").read_text(encoding="utf-8"))
                    ["length"].split()[0]) for row in rows)
@@ -206,9 +250,10 @@ def build(rows, output):
         "name": "Hong Kong 1:1 - Full Territory", "country": "Hong Kong", "city": "Hong Kong",
         "run": "Free roam", "tags": ["Hong Kong", "freeroam", "practice"], "pitboxes": "1",
         "length": f"{km:.0f} km mapped road lines", "width": "Variable",
-        "author": "HK 1:1 Project", "version": VERSION,
+        "author": "HK 1:1 Project", "version": VERSION + ("-official-buildings" if official else ""),
         "description": f"Single Practice map with {len(rows)} regional models in shared metre coordinates. "
         "Start in Kowloon. OSM roads and simplified buildings on Lands Department terrain. "
+        + (f"Includes {official['official_buildings']} native LandsD building models in selected areas. " if official else "") +
         "Bridge decks, tunnels, detailed scenery and complete route connectivity require further authoring.",
     })
     report = {"track": TRACK, "version": VERSION, "region_count": len(rows),
@@ -218,6 +263,10 @@ def build(rows, output):
               "origin_epsg2326": ORIGIN.tolist(), "bounds_epsg2326": bounds,
               "spawn_region": rows[0]["id"], "models": results,
               "runtime_test": "pending player test", "offline_checks_passed": True}
+    if official:
+        report["official_buildings"] = {key: official[key] for key in
+            ("source_models", "official_buildings", "osm_footprints_replaced", "official_triangles", "skip_reasons")}
+        report["version"] += "-official-buildings"
     save(output / "build_report.json", report)
     (output / "TESTING.txt").write_text(
         "HONG KONG 1:1 - FULL TERRITORY\n\n"
@@ -226,6 +275,7 @@ def build(rows, output):
         "Use one car, daylight and start from the pits in Kowloon.\n"
         "Drive forward, check steering and braking, then try Return to pits.\n"
         "This development map contains all assembled regions in one session.\n"
+        + (f"Includes {official['official_buildings']} LandsD building models in selected areas.\n" if official else "") +
         "Bridges, tunnels and some connecting roads still require authoring.\n"
         "Road/building scenery is simplified. In-game loading and FPS need testing.\n"
         "Send the session log or a screenshot if loading fails.\n", encoding="utf-8")
@@ -264,6 +314,8 @@ def main():
     parser.add_argument("--source-root", type=Path, default=ROOT / "release_full_hk/content/tracks")
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--install-root", type=Path, help="Assetto Corsa root to install into")
+    parser.add_argument("--official-buildings", type=Path,
+                        help="Prepared building folder from build_official_buildings.py")
     args = parser.parse_args()
     if args.install_root:
         if not (args.install_root / "acs.exe").is_file() or not (args.install_root / "content/tracks").is_dir():
@@ -278,7 +330,7 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".hong_kong_") as temporary:
         staged = Path(temporary) / TRACK
-        summary = build(rows, staged)
+        summary = build(rows, staged, args.official_buildings)
         publish(staged, args.output)
     if args.install_root:
         publish(args.output, args.install_root / "content/tracks" / TRACK)

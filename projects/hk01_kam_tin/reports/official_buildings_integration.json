@@ -1,0 +1,48 @@
+{
+  "track": "hk_full_hong_kong",
+  "version": "0.2-single-map-official-buildings",
+  "region_count": 55,
+  "road_line_km_rounded_from_region_metadata": 4648.9,
+  "triangles": 17318413,
+  "model_bytes": 1738456958,
+  "origin_epsg2326": [
+    828000.0,
+    822000.0
+  ],
+  "bounds_epsg2326": [
+    798000.0,
+    798000.0,
+    858000.0,
+    852000.0
+  ],
+  "spawn_region": "hk_full_e834_n816",
+  "runtime_test": "pending player test",
+  "offline_checks_passed": true,
+  "official_buildings": {
+    "source_models": 5382,
+    "official_buildings": 3990,
+    "osm_footprints_replaced": 1523,
+    "official_triangles": 969080,
+    "skip_reasons": {
+      "partial_osm_building_overlap": 1192,
+      "road_alignment_needs_review": 200
+    }
+  },
+  "installed_files_verified": 70,
+  "physical_and_control_payloads_compared": 5785,
+  "physics_and_controls_match_previous_build": true,
+  "official_regions": [
+    {
+      "region": "hk_full_e834_n816",
+      "official_buildings": 612,
+      "osm_footprints_replaced": 533,
+      "official_triangles": 466142
+    },
+    {
+      "region": "hk_full_e822_n828",
+      "official_buildings": 3378,
+      "osm_footprints_replaced": 990,
+      "official_triangles": 502938
+    }
+  ]
+}

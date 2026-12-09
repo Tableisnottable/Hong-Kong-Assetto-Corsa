@@ -1,5 +1,24 @@
 # Sources and attribution
 
+## Official building pass for the combined Hong Kong map
+
+**Map from Lands Department. Source data © Government of the Hong Kong
+Special Administrative Region.**
+
+The combined-map building pass uses the Lands Department non-textured
+3D Visualisation Map's `BUILDING` geometry, in Hong Kong 1980 Grid and Hong
+Kong Principal Datum. Source positions and heights are retained. Whole
+models accepted by the alignment checks are grouped for game rendering,
+and the uniform source colour is converted to an sRGB diffuse texture.
+The local preparation report records each source glTF and buffer hash,
+accepted model and review exception. Detailed façade materials and
+ground-level integration remain under development.
+
+Government data terms, source ownership notices and the retained downloaded
+source manifests accompany the authoring inputs. This independently prepared
+simulator scenery is supplied with the project's source acknowledgements.
+[CSDI non-textured model dataset](https://portal.csdi.gov.hk/geoportal/?datasetId=landsd_rcd_1742809441342_98380)
+
 ## Pilot source acquisition — November 15, 2026
 
 The checkpoint 1–2 source set adds CEDD LiDAR DTM, LandsD iB1000 GML and its
