@@ -4,17 +4,18 @@ from collections import Counter, defaultdict
 import json
 import hashlib
 from pathlib import Path
+import shutil
 from tempfile import TemporaryDirectory
 
 import numpy as np
 from PIL import Image
 import shapely as geo
-from shapely.geometry import MultiPoint, box, shape
+from shapely.geometry import box, shape
 
 from build_hong_kong_tracks import MASTER, Terrain, as_mesh, building_meshes, surfaces
 from collect_build_data import ROOT, digest
 from kn5_test_writer import export_arrays
-from package_hong_kong_map import ORIGIN, publish, regional_inputs
+from package_hong_kong_map import ORIGIN, publish, regional_inputs, verify_manifest
 from prepare_building_review import ORIGIN as IMPORT_ORIGIN, local_resource, model_primitives
 from prepare_route_scenery import dds_mips
 from research_quality_sources import save
@@ -28,6 +29,12 @@ TEXTURED_REVIEW = ROOT / "gis/building_review/prepared.json"
 
 def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def projected_building_footprint(triangles):
+    """Keep courtyards and gaps in the actual projected source geometry."""
+    polygons = geo.polygons(np.asarray(triangles)[:, :, :2])
+    return geo.union_all(polygons[geo.area(polygons) > 1e-6], grid_size=.002)
 
 
 def source_buildings(folders, regions, textured_folders=()):
@@ -75,7 +82,14 @@ def source_buildings(folders, regions, textured_folders=()):
         vertices = np.concatenate([part["vertices"] + IMPORT_ORIGIN for part in parts])
         if not np.isfinite(vertices).all():
             raise ValueError(f"Non-finite official building {path.stem}")
-        footprint = MultiPoint(vertices[:, :2]).convex_hull
+        triangles = np.concatenate([
+            (part["vertices"] + IMPORT_ORIGIN)[part["faces"]] for part in parts])
+        footprint = projected_building_footprint(triangles)
+        if footprint.is_empty:
+            skipped.append({"id": path.stem, "reason": "flat_or_tiny_source_geometry"})
+            if textured:
+                del seen[path.stem]
+            continue
         centre = footprint.centroid
         owners = [i for i, extent in enumerate(bounds)
                   if extent.bounds[0] <= centre.x < extent.bounds[2]
@@ -102,8 +116,6 @@ def source_buildings(folders, regions, textured_folders=()):
             if textured:
                 del seen[path.stem]
             continue
-        triangles = np.concatenate([
-            (part["vertices"] + IMPORT_ORIGIN)[part["faces"]] for part in parts])
         candidate = {
             "id": path.stem, "footprint": footprint, "triangles": triangles,
             "source": path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path),
@@ -186,7 +198,7 @@ def textured_attributes(part):
                            uv), axis=2).reshape(-1, 8).astype("<f4")
 
 
-def build(folders, regions, output, textured_folders=()):
+def build(folders, regions, output, textured_folders=(), texture_cache=None):
     output.mkdir()
     grouped, skipped, source_count = source_buildings(folders, regions, textured_folders)
     terrain = Terrain(MASTER / "hk_terrain_5m.npz")
@@ -223,7 +235,8 @@ def build(folders, regions, output, textured_folders=()):
             buffers = [local_resource(path.parent, b["uri"]) for b in read(path)["buffers"]]
             textured_candidates.append({"id": record["model_id"], "georef_no": record["georef_no"],
                                         "path": path, "parts": parts,
-                                        "footprint": MultiPoint(vertices[:, :2]).convex_hull,
+                                        "footprint": projected_building_footprint(np.concatenate([
+                                            (part["vertices"] + IMPORT_ORIGIN)[part["faces"]] for part in parts])),
                                         "source_hashes": {path.name: gltf_hash} | {p.name: digest(p) for p in buffers},
                                         "native_base_m": float(vertices[:, 2].min()),
                                         "native_top_m": float(vertices[:, 2].max()),
@@ -284,6 +297,11 @@ def build(folders, regions, output, textured_folders=()):
                 factor = np.asarray(part["color"][:3], dtype=float)
                 key = hashlib.sha256((source_hash + repr(factor.tolist())).encode()).hexdigest()
                 texture_path = textures.get("FACADE_" + key[:16])
+                cached_texture = texture_cache / ("facade_" + key[:16] + ".dds") if texture_cache else None
+                if texture_path is None and cached_texture is not None and cached_texture.is_file():
+                    texture_path = output / cached_texture.name
+                    shutil.copy2(cached_texture, texture_path)
+                    textures["FACADE_" + key[:16]] = texture_path
                 if texture_path is None:
                     texture_path = output / ("facade_" + key[:16] + ".dds")
                     with Image.open(image) as source:
@@ -369,9 +387,12 @@ def main():
     regions = regional_inputs(args.source_root.resolve())
     folders = [folder.resolve() for folder in (args.model_root or DEFAULT_SOURCES)]
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    texture_cache = args.output if args.output.is_dir() else None
+    if texture_cache:
+        verify_manifest(texture_cache)
     with TemporaryDirectory(dir=args.output.parent, prefix=".official_buildings_") as temporary:
         staged = Path(temporary) / "buildings"
-        summary = build(folders, regions, staged, [p.resolve() for p in (args.textured_root or [])])
+        summary = build(folders, regions, staged, [p.resolve() for p in (args.textured_root or [])], texture_cache)
         publish(staged, args.output)
     print(json.dumps(summary, indent=2))
 

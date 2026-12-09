@@ -8,13 +8,27 @@ import numpy as np
 from PIL import Image
 from shapely.geometry import box, mapping
 
-from build_official_buildings import IMPORT_ORIGIN, select_replacements, source_buildings, textured_attributes
+from build_official_buildings import (IMPORT_ORIGIN, projected_building_footprint,
+                                      select_replacements, source_buildings, textured_attributes)
 from kn5_test_writer import export_arrays
 from package_hong_kong_map import ORIGIN, transform_region, write_models_ini
 from verify_track import scan
 
 
 class OfficialBuildingTests(unittest.TestCase):
+    def test_projected_geometry_preserves_open_courtyard(self):
+        triangles = []
+        for x0, y0, x1, y1 in ((0, 0, 2, 10), (8, 0, 10, 10), (2, 8, 8, 10)):
+            corners = np.array([[x0, y0, 5], [x1, y0, 5], [x1, y1, 5], [x0, y1, 5]])
+            triangles.extend(corners[np.array([[0, 1, 2], [0, 2, 3]])])
+        footprint = projected_building_footprint(triangles)
+        self.assertAlmostEqual(footprint.area, 52.)
+        self.assertEqual(footprint.intersection(box(3, 0, 7, 7)).area, 0.)
+        candidate = {"id": "courtyard", "footprint": footprint}
+        accepted, skipped, replaced = select_replacements([candidate], [], box(3, 0, 7, 7))
+        self.assertEqual(accepted, [candidate])
+        self.assertEqual(skipped, [])
+
     def source_fixture(self, directory, textured):
         directory.mkdir(parents=True)
         positions = np.array([[0, 0, 0], [4, 0, 0], [0, 0, -4], [0, 5, 0]], dtype="<f4")
