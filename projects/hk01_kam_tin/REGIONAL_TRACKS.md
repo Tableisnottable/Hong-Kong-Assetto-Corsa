@@ -55,8 +55,15 @@ loads the regional model files together in one track session.
 - The source inventory includes 13 driving-test centres and 31 route records.
   Exact gates and full exam itineraries still need verification.
 - Offline checks cover KN5 structure, collision support at the Kowloon spawn,
-  and the installed file hashes. Game loading, cross-region driving, and
-  frame rates still need an in-game test.
+  and the installed file hashes. A live session loaded after repairing the
+  model-list INI format. Cross-region driving and frame-time benchmarking
+  remain open. The in-game visual review shows overbright building and ground
+  surfaces that need material and lighting work.
+
+Assetto Corsa needs model-list entries in the form `FILE=model.kn5`,
+`POSITION=0,0,0` and `ROTATION=0,0,0`. The packager writes this format and a
+regression test covers it. Earlier combined builds used spaces around the
+equals sign, causing missing model keys and the damaged-layout launch error.
 
 ## Official building geometry
 

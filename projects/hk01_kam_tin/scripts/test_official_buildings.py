@@ -9,11 +9,21 @@ from shapely.geometry import box, mapping
 
 from build_official_buildings import IMPORT_ORIGIN, select_replacements, textured_attributes
 from kn5_test_writer import export_arrays
-from package_hong_kong_map import ORIGIN, transform_region
+from package_hong_kong_map import ORIGIN, transform_region, write_models_ini
 from verify_track import scan
 
 
 class OfficialBuildingTests(unittest.TestCase):
+    def test_model_list_uses_assetto_corsa_ini_delimiters(self):
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "models.ini"
+            write_models_ini(path, ("region.kn5", "official buildings.kn5"))
+            self.assertEqual(
+                path.read_text(encoding="utf-8"),
+                "[MODEL_0]\nFILE=region.kn5\nPOSITION=0,0,0\nROTATION=0,0,0\n\n"
+                "[MODEL_1]\nFILE=official buildings.kn5\nPOSITION=0,0,0\nROTATION=0,0,0\n\n",
+            )
+
     def test_textured_triangle_uses_full_map_metres_and_kn5_uvs(self):
         vertices = np.array([[100, 200, 3], [100, 202, 3], [103, 200, 3]])
         part = {"vertices": vertices + np.r_[ORIGIN, 0.] - IMPORT_ORIGIN,

@@ -21,8 +21,10 @@ and 31 route records for future authoring.
 The 55 regional road and ground models use photographed, mipmapped asphalt
 and terrain textures at their source physical scales. Bridges, tunnels, some
 road connections, detailed roadside scenery and verified driving-test routes
-still need authoring. Offline model checks pass. In-game appearance, driving
-and performance await testing.
+still need authoring. Offline model checks pass, and a live session loaded
+after the model-list formatting repair. The in-game view shows overbright
+building and terrain surfaces that need lighting work. Complete-route driving
+and performance benchmarking remain open.
 
 An optional Lands Department building pass replaces matching blockout
 buildings with complete official 3D geometry in areas covered by the local

@@ -26,7 +26,7 @@ OUTPUT = ROOT / "release_hong_kong_map/content/tracks" / TRACK
 ORIGIN = np.array([828000., 822000.])
 FINISH_LIBRARY = ROOT / "source/finish_library"
 CONTROL_PREFIXES = ("AC_PIT_", "AC_START_", "AC_HOTLAP_START_", "AC_TIME_")
-VERSION = "0.3-single-map"
+VERSION = "0.3.1-single-map"
 
 
 def verify_manifest(folder):
@@ -258,6 +258,16 @@ def official_inputs(folder, rows):
     return prepared
 
 
+def write_models_ini(path, model_names):
+    models = configparser.ConfigParser()
+    models.optionxform = str
+    for index, name in enumerate(model_names):
+        models[f"MODEL_{index}"] = {"FILE": name, "POSITION": "0,0,0", "ROTATION": "0,0,0"}
+    with path.open("w", encoding="utf-8") as stream:
+        # Assetto Corsa's INI reader requires keys directly before the equals sign.
+        models.write(stream, space_around_delimiters=False)
+
+
 def build(rows, output, official_folder=None, photographed_surfaces=False):
     official = official_inputs(official_folder, rows)
     replacements = {row["region"]: row for row in official["models"]} if official else {}
@@ -280,12 +290,7 @@ def build(rows, output, official_folder=None, photographed_surfaces=False):
                             "triangles": row["triangles"], "mesh_nodes": row["mesh_nodes"],
                             "bytes": row["bytes"], "role": "official_and_remaining_fallback_buildings"})
         save(output / "official_buildings_report.json", official)
-    models = configparser.ConfigParser()
-    models.optionxform = str
-    for index, row in enumerate(results):
-        models[f"MODEL_{index}"] = {"FILE": row["model"], "POSITION": "0,0,0", "ROTATION": "0,0,0"}
-    with (output / "models.ini").open("w", encoding="utf-8") as stream:
-        models.write(stream)
+    write_models_ini(output / "models.ini", (row["model"] for row in results))
     for name in ("surfaces.ini", "lighting.ini"):
         shutil.copy2(rows[0]["folder"] / "data" / name, output / "data" / name)
     shutil.copy2(ROOT / "ATTRIBUTION.md", output / "ATTRIBUTION.md")

@@ -1,6 +1,6 @@
 {
   "track": "hk_full_hong_kong",
-  "version": "0.3-single-map-photographed-surfaces-official-buildings",
+  "version": "0.3.1-single-map-photographed-surfaces-official-buildings",
   "region_count": 55,
   "road_line_km_rounded_from_region_metadata": 4648.9,
   "triangles": 17318413,
@@ -16,7 +16,7 @@
     852000.0
   ],
   "spawn_region": "hk_full_e834_n816",
-  "runtime_test": "pending player test",
+  "runtime_test": "Live Assetto Corsa session loaded and observed after models.ini repair. Full road-network driving and performance benchmark pending.",
   "offline_checks_passed": true,
   "surface_textures": {
     "asphalt": {
@@ -66,5 +66,8 @@
       "osm_footprints_replaced": 990,
       "official_triangles": 502938
     }
-  ]
+  ],
+  "model_list_ini_format": "FILE=..., POSITION=..., ROTATION=... without spaces around delimiters",
+  "model_list_references_verified": 57,
+  "runtime_visual_review": "Current session shows severely overbright buildings and terrain. Street detail and lighting require further production."
 }

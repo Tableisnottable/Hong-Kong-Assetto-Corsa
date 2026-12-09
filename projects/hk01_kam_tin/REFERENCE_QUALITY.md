@@ -1,5 +1,18 @@
 # Hong Kong 1:1 visual quality references
 
+## Full-map target
+
+- Deliver one selectable, 1:1 free-roam track for Hong Kong, with connected
+  public motor roads and the driving-test areas. Verify pit starts, respawns
+  and continuous collision through junctions, bridges, tunnels and region seams.
+- Author a representative 300–500 m waterside road and an urban street as
+  reusable examples for extending the visual standard across the map. Check them at
+  driver height against **Hong Kong Full Map** for road markings, barriers,
+  pavement, façades, tree cover, water edges and lighting at day and dusk.
+- Aim for 60 FPS at 2560 × 1440 on the RTX 4060 Laptop GPU with high-detail
+  settings in solo Practice. Record the settings, frame times, VRAM use and
+  loading time during an in-game drive. Use distance-based detail for scenery.
+
 ## Hong Kong Full Map
 
 The local **Hong Kong Full Map** layout (`Hong Kong`, layout `HK`) matches
