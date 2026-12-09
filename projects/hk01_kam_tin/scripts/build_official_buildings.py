@@ -148,7 +148,8 @@ def select_replacements(candidates, records, road):
         for index in tree.query(footprint, predicate="intersects"):
             polygon = polygons[index]
             overlap = footprint.intersection(polygon).area
-            if overlap <= max(.2, min(polygon.area, footprint.area) * .02):
+            if (overlap <= max(.2, min(polygon.area, footprint.area) * .02)
+                    or overlap / footprint.area < .05):
                 continue
             overlaps.append(int(index))
             owners[int(index)].append(len(eligible))

@@ -18,11 +18,14 @@ It exports BC1/DXT1 textures with complete mip chains and a 1,024-pixel
 building-texture limit. Scenery outside these sheets continues through the
 existing territory-wide regional models.
 
-The building pass accepts 5,435 official models across the cached
-Kowloon and Kam Tin sources. It textures 886 of them, including 860 in the
-Kowloon region, and replaces 2,374 OSM footprints. Connected official pieces
-are matched collectively, and projected triangles preserve courtyards during
-road-clearance checks. Alignment conflicts are recorded in the preparation report.
+The building pass accepts 5,529 official models across the cached
+Kowloon and Kam Tin sources. It textures 895 of them, including 869 in the
+main Kowloon region, and replaces 2,444 OSM footprints. Connected official
+pieces are matched collectively. Secondary footprint matches must cover at
+least 5% of a source piece so a small incidental overlap cannot reject an
+otherwise complete building group. Projected triangles preserve courtyards
+during road-clearance checks. Alignment conflicts are recorded in the
+preparation report.
 Official buildings can represent several parts of one mapped OSM footprint,
 so these counts describe source models.
 
@@ -120,11 +123,11 @@ Blender preview. Distant scanned vegetation, some plain fallback buildings,
 stretched ground objects, walls, kerbs, lamp emitters and night lighting still
 need production work.
 
-The latest 61-model combined package contains 20,229,673 triangles and
-3,492,662,614 bytes of KN5 data. All 76 installed manifest entries passed
+The latest 61-model combined package contains 20,407,042 triangles and
+3,522,733,134 bytes of KN5 data. All 76 installed manifest entries passed
 hash checks. It reached Assetto Corsa's physics engine and received session
-information in approximately 26.3 seconds with CSP 0.2.11. On-screen driving
-and frame-rate measurements remain pending.
+information in approximately 23.7 seconds with CSP 0.2.11. On-screen visual
+review, driving and frame-rate measurements remain pending.
 The installation and launch checks are retained
 in the [verification report](reports/landsd_baseline_verification.json).
 On-screen driving and actual frame-rate measurements remain pending.

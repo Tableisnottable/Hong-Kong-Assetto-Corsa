@@ -50,19 +50,19 @@
     "version": "0.3.1-single-map-photographed-surfaces-official-buildings-landsd-surfaces-scenery",
     "region_count": 55,
     "road_line_km_rounded_from_region_metadata": 4648.9,
-    "triangles": 20229673,
-    "model_bytes": 3492662614,
+    "triangles": 20407042,
+    "model_bytes": 3522733134,
     "official_buildings": {
       "source_models": 6326,
-      "official_buildings": 5435,
-      "osm_footprints_replaced": 2374,
-      "official_triangles": 1518274,
+      "official_buildings": 5529,
+      "osm_footprints_replaced": 2444,
+      "official_triangles": 1698522,
       "skip_reasons": {
         "flat_or_tiny_source_geometry": 1,
         "road_alignment_needs_review": 203,
-        "partial_osm_building_overlap": 364
+        "partial_osm_building_overlap": 266
       },
-      "textured_buildings": 886
+      "textured_buildings": 895
     },
     "landsd_surfaces": {
       "sheets": [
@@ -79,21 +79,21 @@
       "texture_gpu_payload_bytes": 497805672
     }
   },
-  "automated_regression_tests_passed": 31,
+  "automated_regression_tests_passed": 33,
   "launch": {
     "physics_engine_started": true,
     "session_info_received": true,
-    "initialization_seconds": 26.3448535,
+    "initialization_seconds": 23.6859599,
     "csp_version": "0.2.11",
-    "log_sha256": "6cc1c39db1e49150004ccedee6e0a364bcd2f25b585c005b10a1ac055e5d44ea",
+    "log_sha256": "d2e46a02ab83db94a4f5e3852bcd71dff70182458ad47bffa983c7f87493191a",
     "visual_driving_fps": "Pending on-screen test. Driving and FPS not measured."
   },
   "previews": {
     "renderer": "Blender 5.1 Cycles, 16 samples, independent preview lighting",
     "files": {
-      "01_driver_height.png": "e34cb8677b32df18b688c6bc0cfb05f9dff511cc8b31dcc4c078d7f8ec5f77c7",
-      "02_source_area.png": "48524ede4d9ad401cea75c783f4d0ac3dfe542e95c4e0ca3bfbaf15d3c50ab60"
+      "01_driver_height.png": "c32f577386cb70dc0b9b1d81a237eacb30ab2f4227fdce728a81a8dcd0abf555",
+      "02_source_area.png": "87efd17f38f9e868a8a247bedd1e353d3950504d0b517ef23cbe7a723a1a772c"
     },
-    "review": "Driver-height Blender preview shows cleaner authored roadside trees with retained distant hillside canopy. Some plain fallback buildings and stretched source meshes remain. Blender preview does not establish the in-game appearance."
+    "review": "Updated driver-height and elevated Blender renders include the new installed official-building pass. Textured source buildings and roadside trees are visible. Scanned ground-side walls and fallback blockouts remain in the view. Blender preview does not establish the in-game appearance."
   }
 }

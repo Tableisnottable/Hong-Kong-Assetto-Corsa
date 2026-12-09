@@ -153,6 +153,39 @@ class OfficialBuildingTests(unittest.TestCase):
         self.assertEqual(skipped, [])
         self.assertEqual(replaced, {0})
 
+    def test_incidental_secondary_overlap_does_not_join_building_groups(self):
+        import shapely as geo
+
+        candidates = [
+            {"id": "school-main", "footprint": box(0, 0, 75, 100)},
+            {"id": "school-wing", "footprint": box(75, 0, 100, 20)},
+            {"id": "nearby-fragment", "footprint": geo.union_all([
+                box(94, 20, 100, 30), box(100, 0, 150, 50)])},
+        ]
+        records = [
+            {"geometry": mapping(box(0, 0, 100, 100))},
+            {"geometry": mapping(box(100, 0, 200, 100))},
+        ]
+
+        accepted, skipped, replaced = select_replacements(
+            candidates, records, box(300, 300, 400, 400))
+
+        self.assertEqual({row["id"] for row in accepted}, {"school-main", "school-wing"})
+        self.assertEqual([row["id"] for row in skipped], ["nearby-fragment"])
+        self.assertEqual(replaced, {0})
+
+    def test_sub_five_percent_secondary_overlap_does_not_join_building_group(self):
+        candidate = {"id": "piece", "footprint": box(0, 0, 100, 75)}
+        records = [
+            {"geometry": mapping(box(0, 0, 100, 100))},
+            {"geometry": mapping(box(96, 0, 106, 100))},
+        ]
+        accepted, skipped, replaced = select_replacements(
+            [candidate], records, box(300, 300, 400, 400))
+        self.assertEqual(accepted, [candidate])
+        self.assertEqual(skipped, [])
+        self.assertEqual(replaced, {0})
+
     def test_road_rejected_piece_cannot_complete_a_building_group(self):
         candidates = [{"id": "left", "footprint": box(0, 0, 5, 10)},
                       {"id": "right", "footprint": box(5, 0, 10, 10)}]
