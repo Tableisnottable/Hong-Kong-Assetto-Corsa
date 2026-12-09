@@ -45,7 +45,7 @@ lighting. [Visual quality references](projects/hk01_kam_tin/REFERENCE_QUALITY.md
 | --- | --- | --- |
 | Hong Kong free roam / 全港地圖 | One Practice map assembled from 55 regional models | [Build and test](projects/hk01_kam_tin/REGIONAL_TRACKS.md) |
 | Region picker / 地圖選區 | Select a 6 × 6 km area and prepare its terrain, road lines and building footprints | [Open the region picker](#region-picker--地圖選區) |
-| Hong Kong road vehicles / 香港道路車輛 | Six local builds, a seven-vehicle test grid and a 101-entry catalogue | [Road vehicle builds](#hong-kong-road-vehicles--香港道路車輛) |
+| Hong Kong road vehicles / 香港道路車輛 | 6 of 100 distinct models or generations ready for test drives, with a seven-vehicle test grid | [Road vehicle builds](#hong-kong-road-vehicles--香港道路車輛) |
 | KMB buses / 九巴 | Six converted buses with OMSI-derived physics, selectable route displays and CSP Traffic Planner models | [Bus guide](docs/kmb_bus_test.md) · [Route display instructions](projects/kmb_bus_tools/README.md#set-a-route-display) |
 | Kam Tin / 錦田 | Provisional 3.445 km loop on the development PC and a checkpoint 1–2 road review in Blender | [Project README](projects/hk01_kam_tin/README.md) · [Pilot road](projects/hk01_kam_tin/PILOT_ROAD.md) · [Testing](projects/hk01_kam_tin/TESTING.md) |
 | Required map quality / 地圖品質目標 | Hong Kong Full Map and Route Twisk references for road, roadside and scenery work | [Quality requirements](projects/hk01_kam_tin/REFERENCE_QUALITY.md) |
@@ -78,6 +78,19 @@ data and game assets stay local.
 [Regional authoring guide](projects/hk01_kam_tin/FULL_HONG_KONG.md#pick-an-area-on-the-map)
 
 ## Hong Kong road vehicles / 香港道路車輛
+
+**Fleet target: 100 distinct vehicle models or generations commonly seen on
+Hong Kong roads.** Each entry needs an installed Assetto Corsa build, the
+appropriate driving position and road calibration, and offline checks for
+its model, physics and assets. Paint and service variants share the same
+count as their underlying model or generation. Live driving checks are
+recorded separately.
+
+**December 10, 2026 progress: 6 of 100.** The current lineup covers Crown
+Comfort, HiAce H200, Model 3, Coaster, Aqua S and Mazda 3 Fastback 20S. The
+HiAce police version is an additional test-grid entry. The Mazda uses the
+installed donor's packed road setup, with its model, steering position
+and required local files checked offline.
 
 The development installation has six right-hand-drive test builds made
 from local vehicle models. The test calibrations use estimated torque curves,
@@ -118,12 +131,13 @@ packed physics. Select the preset under **Drive > Single > Race** on a
 layout with an AI line and enough space for the Coaster, such as the
 original Route Twisk HK51 layout. In-game AI behavior awaits testing.
 
-The [101-entry vehicle catalogue](docs/traffic_vehicle_list.md) is the
-backlog for roughly 100 Hong Kong street vehicles across private cars,
-commercial vehicles and public-service fleets. The catalogue includes
-generic vehicle roles and provisional model years. Each build needs a
-matching vehicle generation, model and drivetrain. The local Jazz, Prius,
-Camry and Alphard candidates still need cockpit or source-model work.
+The [101-entry vehicle catalogue](docs/traffic_vehicle_list.md) is a starting
+backlog across private cars, commercial vehicles and public-service fleets.
+It includes generic vehicle roles and provisional model years. A generic
+role needs a named base vehicle before it can count toward the fleet target.
+Candidates for everyday traffic include Corolla, Sienta, Noah, Fit, Stepwgn
+and Serena. The local Jazz, Prius, Camry and Alphard candidates still need
+cockpit or source-model work.
 
 ## KMB buses / 九巴
 
