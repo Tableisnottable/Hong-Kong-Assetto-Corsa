@@ -1,18 +1,27 @@
 # 香港 1:1 Assetto Corsa 地圖
 
-Hong Kong road-map authoring and regional track experiments.
+Hong Kong at **1:1 scale** in Assetto Corsa. The development build combines
+55 regional models in one free-roam Practice track, with about 4,648 km of
+mapped at-grade road lines. The project also tracks 13 driving-test centres
+and 31 route records for future authoring.
 
-The goal is to recreate all of Hong Kong at **1:1 scale** in Assetto Corsa,
-released as separate regional tracks. The scope includes the catalogue's
-**13 driving-test centres and 31 route records**. Several of those records
-still need route and location verification.
+## Build and drive / 安裝及試玩
 
-**Current status · November 29, 2026.** The first territory-wide build
-exported and installed **55 regional free-roam tracks** from **61 source
-regions**, covering about **4,648 km of mapped at-grade road lines**.
-The tracks passed file and spawn checks. In-game driving and performance
-await testing. Bridge decks, tunnels, detailed scenery and verified exam
-itineraries remain in development. [Regional tracks](projects/hk01_kam_tin/REGIONAL_TRACKS.md)
+1. Prepare the source data and build the regional models, then assemble them
+   into the combined track. GitHub contains the source and instructions.
+   The generated game models total about 1.6 GB and are built locally.
+   [Build instructions](projects/hk01_kam_tin/REGIONAL_TRACKS.md#build-locally)
+2. Install the `hk_full_hong_kong` folder under Assetto Corsa's
+   `content/tracks` folder. Keep its `models.ini`, KN5 files, `data` and
+   `ui` together. The packager can install the folder for you.
+3. In Content Manager, open **Drive > Single > Practice** and choose
+   **Hong Kong 1:1 - Full Territory**. Use one car and start from the pits
+   in Kowloon.
+
+This version uses simplified buildings and terrain. Bridges, tunnels, some
+road connections, detailed street scenery and verified driving-test routes
+still need authoring. The build checks the models and starting position
+offline. In-game loading, driving and performance await testing.
 
 The detailed **431 m section between Kam Tin checkpoints 1 and 2** has its
 own source-fitted Blender road. **Route Twisk RWE / Repack Test** is the
@@ -22,7 +31,7 @@ visual benchmark. [Kam Tin pilot road](projects/hk01_kam_tin/PILOT_ROAD.md)
 
 | Workstream / 工作 | Current scope / 目前範圍 | Guide / 文件 |
 | --- | --- | --- |
-| Regional tracks / 區域地圖 | 55 local solo Practice tracks with road surfaces, terrain and simplified buildings | [Build and test](projects/hk01_kam_tin/REGIONAL_TRACKS.md) |
+| Hong Kong free roam / 全港地圖 | One Practice map assembled from 55 regional models | [Build and test](projects/hk01_kam_tin/REGIONAL_TRACKS.md) |
 | Region picker / 地圖選區 | Select a 6 × 6 km area and prepare its terrain, road lines and building footprints | [Open the region picker](#region-picker--地圖選區) |
 | Hong Kong road vehicles / 香港道路車輛 | Six local builds, a seven-vehicle test grid and a 101-entry catalogue | [Road vehicle builds](#hong-kong-road-vehicles--香港道路車輛) |
 | KMB buses / 九巴 | Six converted buses with OMSI-derived physics, selectable route displays and CSP Traffic Planner models | [Bus guide](docs/kmb_bus_test.md) · [Route display instructions](projects/kmb_bus_tools/README.md#set-a-route-display) |

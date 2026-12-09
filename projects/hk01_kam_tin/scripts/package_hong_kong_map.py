@@ -1,0 +1,289 @@
+"""Assemble regional Hong Kong models into one metre-scale AC Practice track."""
+import argparse
+import configparser
+import json
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from collect_build_data import ROOT, digest
+from research_quality_sources import save
+from verify_track import scan, support
+
+sys.path.insert(0, str(ROOT.parents[1] / "tools"))
+from kn5_tools import Kn5
+
+
+TRACK = "hk_full_hong_kong"
+OUTPUT = ROOT / "release_hong_kong_map/content/tracks" / TRACK
+ORIGIN = np.array([828000., 822000.])
+CONTROL_PREFIXES = ("AC_PIT_", "AC_START_", "AC_HOTLAP_START_", "AC_TIME_")
+VERSION = "0.2-single-map"
+
+
+def verify_manifest(folder):
+    manifest = json.loads((folder / "hk_full_manifest.json").read_text(encoding="utf-8"))
+    if any(not (folder / name).is_file() or digest(folder / name) != value
+           for name, value in manifest["files"].items()):
+        raise ValueError(f"Package files differ from their recorded hashes: {folder}")
+    actual = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
+    if actual != set(manifest["files"]) | {"hk_full_manifest.json"}:
+        raise ValueError(f"Package contains additional files: {folder}")
+    return manifest
+
+
+def regional_inputs(source):
+    regions = json.loads((ROOT / "gis/hong_kong_master/regions.json").read_text(encoding="utf-8"))["regions"]
+    rows = []
+    for region in regions:
+        track = region["id"].lower().replace("hk_", "hk_full_")
+        folder = source / track
+        if not folder.exists():
+            continue
+        manifest = verify_manifest(folder)
+        name = f"{track}.kn5"
+        if name not in manifest["files"]:
+            raise ValueError(f"Missing regional model: {folder / name}")
+        rows.append({"id": track, "folder": folder, "model": folder / name,
+                     "origin": np.asarray(region["origin_epsg2326"], dtype=float),
+                     "bounds": region["bounds_epsg2326"]})
+    if not rows:
+        raise ValueError(f"No regional packages under {source}")
+    rows.sort(key=lambda row: (row["id"] != "hk_full_e834_n816", row["id"]))
+    return rows
+
+
+def transform_region(row, destination, primary):
+    model = Kn5(row["model"])
+    offset = np.r_[row["origin"][0] - ORIGIN[0], 0., ORIGIN[1] - row["origin"][1]]
+    road_triangles = []
+    spawns = {}
+    collapsed_triangles = 0
+    if not np.array_equal(model.root.matrix, np.eye(4)):
+        raise ValueError("Regional model root must be an identity transform")
+    for _, node in model.root.walk():
+        if node.kind == 1:
+            if node.children:
+                if not np.array_equal(node.matrix, np.eye(4)):
+                    raise ValueError(f"Unsupported nested transform: {node.name}")
+            else:
+                matrix = np.frombuffer(node.payload, dtype="<f4").reshape(4, 4)
+                matrix[3, :3] += offset
+                if primary and node.name in {"AC_PIT_0", "AC_START_0", "AC_HOTLAP_START_0"}:
+                    spawns[node.name] = matrix[3, :3].copy()
+            if not (primary and node.name.startswith(CONTROL_PREFIXES)):
+                node.name = row["id"] + "_" + node.name
+        elif node.kind == 2:
+            node.vertices[:, :3] += offset
+            # KN5 static-mesh trailer stores LODs, sphere centre and radius.
+            centre = np.frombuffer(node.payload, dtype="<f4", count=3, offset=len(node.payload) - 17)
+            centre += offset
+            count_offset = node.vertex_offset + node.vertex_count * node.vertex_stride
+            index_offset = count_offset + 4
+            indices = np.frombuffer(node.payload, dtype="<u2", count=node.index_count,
+                                    offset=index_offset).reshape(-1, 3)
+            triangles = node.vertices[indices, :3].astype(float)
+            edges = triangles[:, 1:] - triangles[:, :1]
+            keep = np.linalg.norm(np.cross(edges[:, 0], edges[:, 1]), axis=1) >= 2e-8
+            if primary and node.name.startswith("1ROAD"):
+                road_triangles.append(triangles[keep])
+            # Geographic clipping leaves tiny slivers that can collapse when
+            # their vertices are rounded to float32 at the full-map offset.
+            if not keep.all():
+                kept_indices = indices[keep]
+                collapsed_triangles += len(indices) - len(kept_indices)
+                trailer = node.payload[index_offset + node.index_count * 2:]
+                node.index_count = kept_indices.size
+                node.payload = (node.payload[:count_offset] + struct.pack("<I", node.index_count)
+                                + kept_indices.tobytes() + trailer)
+            node.name += "_" + row["id"]
+        else:
+            raise ValueError("Regional map contains a skinned mesh")
+    spawn_checks = {}
+    if primary:
+        if len(spawns) != 3 or not road_triangles:
+            raise ValueError("The starting region needs all three Practice start nodes and road collision")
+        road = np.concatenate(road_triangles)
+        for name, point in spawns.items():
+            hit = support(point, road)
+            if not hit or not .02 <= hit["clearance_m"] <= .06:
+                raise ValueError(f"Unsupported global spawn: {name}")
+            for dx in (-.9, 0, .9):
+                for dz in (-1.6, 0, 1.6):
+                    if support(point + [dx, 0, dz], road) is None:
+                        raise ValueError(f"Unsupported vehicle footprint around {name}")
+            spawn_checks[name] = {"position_m": point.tolist(), **hit}
+    model.write(destination)
+    result = scan(destination, require_spawns=False)
+    if not result["passed"]:
+        raise ValueError(f"Serialized model failed verification: {result['errors']}")
+    active_controls = {name for name in result["logical_nodes"] if name.startswith(CONTROL_PREFIXES)}
+    if bool(active_controls) != primary:
+        raise ValueError("Secondary region exposes duplicate game controls")
+    for name, point in spawns.items():
+        actual = result["logical_nodes"][name]["matrix"][12:15]
+        if not np.allclose(actual, point, atol=.001):
+            raise ValueError("Serialized spawn transform differs from checked geometry")
+    return {
+        "source_region": row["id"], "model": destination.name,
+        "offset_m": offset.tolist(), "triangles": result["triangles"],
+        "mesh_nodes": result["mesh_nodes"], "sha256": result["kn5_sha256"],
+        "source_sha256": digest(row["model"]), "bytes": result["file_bytes"],
+        "spawn_checks": spawn_checks, "collapsed_triangles_removed": collapsed_triangles,
+    }
+
+
+def draw_map(rows, output, spawn):
+    bounds = np.asarray([row["bounds"] for row in rows])
+    west, south = bounds[:, :2].min(axis=0)
+    east, north = bounds[:, 2:].max(axis=0)
+    size = 2048
+    scale = max(east - west, north - south) / size
+    image = Image.new("RGBA", (size, size))
+    for row in rows:
+        x0, y0, x1, y1 = row["bounds"]
+        x = round((x0 - west) / scale)
+        y = round((north - y1) / scale)
+        right = round((x1 - west) / scale)
+        bottom = round((north - y0) / scale)
+        with Image.open(row["folder"] / "map.png") as tile:
+            tile = tile.convert("RGBA").resize((right - x, bottom - y), Image.Resampling.NEAREST)
+            image.alpha_composite(tile, (x, y))
+    image.save(output / "map.png")
+    image.save(output / "ui/outline.png")
+    (output / "data/map.ini").write_text(
+        f"[PARAMETERS]\nWIDTH={size}\nHEIGHT={size}\nMARGIN=0\nSCALE_FACTOR={scale}\n"
+        f"MAX_SIZE={size}\nX_OFFSET={ORIGIN[0]-west}\nZ_OFFSET={north-ORIGIN[1]}\nDRAWING_SIZE=10\n",
+        encoding="utf-8")
+    preview = Image.new("RGB", (1024, 1024), "#15313b")
+    preview.paste("#a8d4c0", mask=image.resize(preview.size).getchannel("A"))
+    draw = ImageDraw.Draw(preview)
+    font = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", 30)
+    small = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", 16)
+    px = (spawn[0] + ORIGIN[0] - west) / scale / 2
+    py = (north - ORIGIN[1] + spawn[2]) / scale / 2
+    draw.ellipse((px-6, py-6, px+6, py+6), fill="#ffca76")
+    draw.rectangle((0, 0, 1024, 82), fill="#10232b")
+    draw.text((22, 8), "HONG KONG 1:1 - FULL TERRITORY", fill="white", font=font)
+    draw.text((24, 52), "Single-map development build | Practice | Start in Kowloon", fill="#b5cfc4", font=small)
+    draw.rectangle((0, 968, 1024, 1024), fill="#f4f4ef")
+    draw.text((16, 975), "Map from Lands Department | © Government of the Hong Kong SAR", fill="#24352f", font=small)
+    draw.text((16, 999), "Roads © OpenStreetMap contributors", fill="#24352f", font=small)
+    preview.save(output / "ui/preview.png")
+    preview.save(output / "ui/preview.jpg", quality=92)
+    return [west, south, east, north]
+
+
+def build(rows, output):
+    output.mkdir()
+    (output / "data").mkdir()
+    (output / "ui").mkdir()
+    results = []
+    for index, row in enumerate(rows):
+        result = transform_region(row, output / (row["id"] + ".kn5"), primary=index == 0)
+        results.append(result)
+        print(f"Verified {index+1}/{len(rows)}: {row['id']}", flush=True)
+    models = configparser.ConfigParser()
+    models.optionxform = str
+    for index, row in enumerate(results):
+        models[f"MODEL_{index}"] = {"FILE": row["model"], "POSITION": "0,0,0", "ROTATION": "0,0,0"}
+    with (output / "models.ini").open("w", encoding="utf-8") as stream:
+        models.write(stream)
+    for name in ("surfaces.ini", "lighting.ini"):
+        shutil.copy2(rows[0]["folder"] / "data" / name, output / "data" / name)
+    shutil.copy2(ROOT / "ATTRIBUTION.md", output / "ATTRIBUTION.md")
+    spawn = results[0]["spawn_checks"]["AC_PIT_0"]["position_m"]
+    bounds = draw_map(rows, output, spawn)
+    km = sum(float(json.loads((row["folder"] / "ui/ui_track.json").read_text(encoding="utf-8"))
+                   ["length"].split()[0]) for row in rows)
+    save(output / "ui/ui_track.json", {
+        "name": "Hong Kong 1:1 - Full Territory", "country": "Hong Kong", "city": "Hong Kong",
+        "run": "Free roam", "tags": ["Hong Kong", "freeroam", "practice"], "pitboxes": "1",
+        "length": f"{km:.0f} km mapped road lines", "width": "Variable",
+        "author": "HK 1:1 Project", "version": VERSION,
+        "description": f"Single Practice map with {len(rows)} regional models in shared metre coordinates. "
+        "Start in Kowloon. OSM roads and simplified buildings on Lands Department terrain. "
+        "Bridge decks, tunnels, detailed scenery and complete route connectivity require further authoring.",
+    })
+    report = {"track": TRACK, "version": VERSION, "region_count": len(rows),
+              "road_line_km_rounded_from_region_metadata": round(km, 1),
+              "triangles": sum(row["triangles"] for row in results),
+              "model_bytes": sum(row["bytes"] for row in results),
+              "origin_epsg2326": ORIGIN.tolist(), "bounds_epsg2326": bounds,
+              "spawn_region": rows[0]["id"], "models": results,
+              "runtime_test": "pending player test", "offline_checks_passed": True}
+    save(output / "build_report.json", report)
+    (output / "TESTING.txt").write_text(
+        "HONG KONG 1:1 - FULL TERRITORY\n\n"
+        "Content Manager > Drive > Single > Practice\n"
+        "Track: Hong Kong 1:1 - Full Territory (hk_full_hong_kong)\n"
+        "Use one car, daylight and start from the pits in Kowloon.\n"
+        "Drive forward, check steering and braking, then try Return to pits.\n"
+        "This development map contains all assembled regions in one session.\n"
+        "Bridges, tunnels and some connecting roads still require authoring.\n"
+        "Road/building scenery is simplified. In-game loading and FPS need testing.\n"
+        "Send the session log or a screenshot if loading fails.\n", encoding="utf-8")
+    save(output / "hk_full_manifest.json", {"track": TRACK, "files": {
+        p.relative_to(output).as_posix(): digest(p) for p in sorted(output.rglob("*")) if p.is_file()}})
+    verify_manifest(output)
+    return report
+
+
+def publish(source, destination):
+    """Validate a complete staged package before a same-volume directory swap."""
+    verify_manifest(source)
+    if source.resolve() == destination.resolve():
+        raise ValueError("Package source and destination must differ")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists():
+        verify_manifest(destination)
+    with TemporaryDirectory(dir=destination.parent, prefix=".hk_full_install_") as temporary:
+        staged = Path(temporary) / TRACK
+        previous = Path(temporary) / "previous"
+        shutil.copytree(source, staged)
+        verify_manifest(staged)
+        if destination.exists():
+            destination.rename(previous)
+        try:
+            staged.rename(destination)
+        except Exception:
+            if previous.exists():
+                previous.rename(destination)
+            raise
+    verify_manifest(destination)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-root", type=Path, default=ROOT / "release_full_hk/content/tracks")
+    parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--install-root", type=Path, help="Assetto Corsa root to install into")
+    args = parser.parse_args()
+    if args.install_root:
+        if not (args.install_root / "acs.exe").is_file() or not (args.install_root / "content/tracks").is_dir():
+            parser.error("The game folder needs acs.exe and content/tracks")
+        running = subprocess.check_output(["tasklist", "/FO", "CSV", "/NH"], text=True)
+        if '"acs.exe"' in running.lower() or '"acs_x86.exe"' in running.lower():
+            parser.error("Close Assetto Corsa before installing")
+    source = args.source_root.resolve()
+    if source == args.output.resolve() or source in args.output.resolve().parents:
+        parser.error("Output must be outside the source region directory")
+    rows = regional_inputs(source)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=args.output.parent, prefix=".hong_kong_") as temporary:
+        staged = Path(temporary) / TRACK
+        summary = build(rows, staged)
+        publish(staged, args.output)
+    if args.install_root:
+        publish(args.output, args.install_root / "content/tracks" / TRACK)
+    print(json.dumps({key: value for key, value in summary.items() if key != "models"}, indent=2))
+
+
+if __name__ == "__main__":
+    main()

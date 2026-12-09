@@ -1,60 +1,54 @@
-# Hong Kong 1:1 regional free roam
+# Hong Kong 1:1 free roam
 
-The regional builder exports separate 6 × 6 km tracks from the shared
-Hong Kong 1980 Grid source master. Each metre in the source is one metre in
-the track. Use the in-game track selector to move between regions.
+**Hong Kong 1:1 - Full Territory** is one Assetto Corsa Practice track. The
+December development build places 55 regional models in the same Hong Kong
+1980 Grid coordinate frame at one metre per game unit.
 
-The November 29 build installed 55 of the 61 source regions, with about
-4,648 km of mapped road lines and 114,557 simplified building meshes.
-Six regions had no supported starting point. Four had no eligible road
-surface and two had short road fragments. The installed regions cover the
-catalogued locations of all 13 exam centres.
+## Drive the map
 
-## Drive a region
-
-Open Content Manager, select **Practice** with one car and search for
-**Hong Kong 1:1** in the track list. Select **Kam Tin** to start in the
-New Territories or **E834 N816** for the Kowloon region containing Chung Ngai
-Street, Tin Kwong Road and Pui Ching Road. The start uses a supported road
-near a catalogue centre or the middle of the region. The outline map in
-each track entry shows the mapped road network for that region.
+In Content Manager, choose **Drive > Single > Practice**, select **Hong Kong
+1:1 - Full Territory**, and start from the pits with one car. The start is
+in Kowloon. Check steering and braking, then try **Return to pits**. If you
+find a gap, send the nearest street name and a screenshot. For a loading
+failure, include Assetto Corsa's session log.
 
 ## Build locally
 
-Prepare the [source master and regional extracts](FULL_HONG_KONG.md#rebuild-the-master)
-first. From the repository root, run:
+Install the [Python dependencies](scripts/requirements.txt) and prepare the
+[source master and regional extracts](FULL_HONG_KONG.md#rebuild-the-master).
+Run the commands from the repository root on Windows. Replace the Steam
+path with your installation folder and close the game before installation.
 
-```powershell
+~~~powershell
+python -m pip install -r projects/hk01_kam_tin/scripts/requirements.txt
 python projects/hk01_kam_tin/scripts/build_hong_kong_tracks.py
-```
+$acRoot = 'C:/Program Files (x86)/Steam/steamapps/common/assettocorsa'
+python projects/hk01_kam_tin/scripts/package_hong_kong_map.py --install-root $acRoot
+~~~
 
-Omit `--region` to process all 61 source cores. To build one region, use
-`--region HK_E834_N816`. Add `--install-root 'A:/SteamLibrary/steamapps/common/assettocorsa'`
-to copy the verified packages into the local game installation. The
-`hk_full_*` track IDs are dedicated to this build. Existing folders must
-match their package manifests before the install step will accept them.
+The regional builder processes 61 source regions. The November source build
+produced 55 packages with a supported starting point. Four regions contained
+no eligible road surface and two contained short road fragments. You can also
+pass `--source-root` pointing at a folder containing the generated regional
+packages, including an existing game's `content/tracks` folder.
 
-Packages and `coverage.json` are under `release_full_hk/`. All generated
-models, textures, geographic data and reports under that directory are local.
-Offline checks parse each KN5 and check model data, textures, spawn
-transforms and road support around the starting car. Driving behaviour,
-appearance and FPS await in-game testing.
+The combined package is generated under
+`projects/hk01_kam_tin/release_hong_kong_map/content/tracks/hk_full_hong_kong`.
+Omit `--install-root` to build the package locally without installing it.
+Keep all KN5 model files, `models.ini`, `data`, and `ui` together. The game
+loads the regional model files together in one track session.
 
-## Roads and scenery in this build
+## Coverage and test status
 
-- At-grade public-road candidates use the OSM centreline and tagged or
-  estimated widths. Their paved areas are joined where they meet and cut
-  into the same terrain triangles used for the surroundings.
-- The territory-wide 5 m Lands Department DTM is meshed at 20 m. Regional
-  boundaries share the same grid for horizontal and vertical alignment.
-  Flat zero-height terrain is used as an approximate water surface.
-- Buildings are simple footprint meshes with tagged or estimated heights.
-  The detailed scenery target includes modelled retaining walls, terrain
-  steps, façades and vegetation like the Chung Ngai Street reference.
-- Bridge decks, tunnels and other grade-separated sections require their
-  own elevations. This build leaves those road records out and counts them
-  in the coverage report along with roads that need access review.
-- The 13 exam centres are catalogue references. The 31 route descriptions,
-  exact test-centre gates and lane-level turns still need verification.
+- About 4,648 km of mapped at-grade road lines use OSM centrelines and tagged
+  or estimated widths. The figure counts individual mapped carriageways.
+  Bridge decks, tunnels and some connections still need to be built.
+- The 5 m Lands Department terrain raster is meshed at 20 m. Buildings are
+  simple footprint meshes with tagged or estimated heights.
+- The source inventory includes 13 driving-test centres and 31 route records.
+  Exact gates and full exam itineraries still need verification.
+- Offline checks cover KN5 structure, collision support at the Kowloon spawn,
+  and the installed file hashes. Game loading, cross-region driving, and
+  frame rates still need an in-game test.
 
 [Source attribution](ATTRIBUTION.md)
