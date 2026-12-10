@@ -48,6 +48,38 @@ when available to recover finer ground shape around the streets.
    and measure frame time on the user's PC before applying the same scale
    of detail elsewhere.
 
+## Argyle Street Flyover
+
+The Kowloon bridge candidate contains two continuous road decks of about
+554 m each, aligned to six OpenStreetMap ways. The deck heights come from
+upward-facing pavement in the LandsD infrastructure model
+`I361262015407063A0.gltf`. The two ends of each deck transition to heights
+sampled from the current detailed ground, with up to 31 m of interpolation
+where the source deck is incomplete or needs to meet the existing approaches.
+Six westbound checks against iB1000 elevated spot heights agree within
+0.16 m. Those points do not provide an equivalent eastbound check.
+
+The KN5 passed structural checks and 3,369 wheel-position probes on the
+candidate mesh. Each inner edge stops short of the midpoint between the
+carriageway centrelines, giving candidate widths of 5.45–6.31 m with no
+collision overlap. The existing ground or road penetrates the bridge at
+925 probe positions, by up to 4.86 m. Sixty probes intersect the existing
+Argyle Street road surface beneath the western part of the eastbound deck
+(OSM way `442790120`). The review package records these road and terrain
+heights separately for the clearance and approach work. The package is kept
+outside the installed game while those corrections are pending.
+
+With the LandsD `11-NW-20A` individualised models, Hong Kong master, and
+Kowloon detailed surfaces prepared, run from the repository root.
+
+```powershell
+python projects/hk01_kam_tin/scripts/build_argyle_flyover.py --fetch-survey
+```
+
+The candidate KN5 and clearance data are written locally to
+`projects/hk01_kam_tin/gis/argyle_flyover/road_candidate/`. The survey
+download can be omitted after the iB1000 extracts have been prepared.
+
 ## Rebuild the local review
 
 Run from the repository root after preparing the
