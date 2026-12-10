@@ -79,12 +79,13 @@ def native_dtm_height(terrain, xy):
     return a * (1-u) * (1-v) + b * u * (1-v) + c * (1-u) * v + d * u * v
 
 
-def road_profile_samples(lines, terrain):
+def road_profile_samples(lines, terrain, sample_elevation=None):
+    sample_elevation = sample_elevation or (lambda xy: native_dtm_height(terrain, xy))
     points, elevations = [], []
     for _, line, _ in lines:
         stations = np.linspace(0, line.length, max(2, int(np.ceil(line.length / 2.)) + 1))
         xy = geo.get_coordinates(geo.line_interpolate_point(line, stations))
-        z = native_dtm_height(terrain, xy)
+        z = sample_elevation(xy)
         valid = np.isfinite(z)
         if not valid.all():
             raise ValueError("Detailed road profile crosses missing 5 m terrain data")
@@ -106,8 +107,8 @@ def road_profile_samples(lines, terrain):
 class RoadHeightfield:
     """A shared 2 m road grid keeps clipped junctions and lane edges continuous."""
 
-    def __init__(self, lines, terrain, coverage, roads):
-        tree, elevations = road_profile_samples(lines, terrain)
+    def __init__(self, lines, terrain, coverage, roads, *, sample_elevation=None, anchor_to_terrain=True):
+        tree, elevations = road_profile_samples(lines, terrain, sample_elevation)
         west, south, east, north = coverage.bounds
         self.origin = np.floor(np.array([west, south]) / 2.) * 2. - 2.
         x = np.arange(self.origin[0], east + 4., 2.)
@@ -157,33 +158,34 @@ class RoadHeightfield:
             return dijkstra(graph, directed=True, indices=count)[:count] + base
 
         heights[selected] = (envelope(selected_z) - envelope(-selected_z)) / 2.
-        boundary = coverage.boundary
-        near_boundary = boundary.buffer(36.)
-        geo.prepare(near_boundary)
-        near = sampled & geo.intersects_xy(near_boundary, xy[:, 0], xy[:, 1])
-        edge = np.full(len(xy), 35.)
-        edge[near] = geo.distance(geo.points(xy[near]), boundary)
-        blend = np.clip(edge / 35., 0., 1.)
-        blend = blend * blend * (3 - 2 * blend)
-        baseline = terrain.height(xy)
-        heights = np.where(np.isfinite(baseline), baseline + (heights - baseline) * blend, heights)
-        # Fix the regional joins while bounding gradients throughout the collar.
-        # The aligned 2 m grid subdivides the existing 20 m terrain exactly.
-        anchor_band = roads.buffer(3.)
-        geo.prepare(anchor_band)
-        selected_xy = xy[selected]
-        anchors = np.flatnonzero((edge[selected] < 4.)
-                                 & geo.intersects_xy(anchor_band, selected_xy[:, 0], selected_xy[:, 1]))
-        if len(anchors):
-            cost *= .32 / .25
-            anchor_heights = baseline[selected]
-            upper = envelope(anchor_heights, anchors)
-            lower = -envelope(-anchor_heights, anchors)
-            conflicts = lower[anchors] > upper[anchors] + .02
-            if conflicts.any():
-                raise BoundaryGradeConflict(xy[selected][anchors[conflicts]])
-            fitted = np.clip(heights[selected], lower, upper)
-            heights[selected] = (envelope(fitted) - envelope(-fitted)) / 2.
+        if anchor_to_terrain:
+            boundary = coverage.boundary
+            near_boundary = boundary.buffer(36.)
+            geo.prepare(near_boundary)
+            near = sampled & geo.intersects_xy(near_boundary, xy[:, 0], xy[:, 1])
+            edge = np.full(len(xy), 35.)
+            edge[near] = geo.distance(geo.points(xy[near]), boundary)
+            blend = np.clip(edge / 35., 0., 1.)
+            blend = blend * blend * (3 - 2 * blend)
+            baseline = terrain.height(xy)
+            heights = np.where(np.isfinite(baseline), baseline + (heights - baseline) * blend, heights)
+            # Fix the regional joins while bounding gradients throughout the collar.
+            # The aligned 2 m grid subdivides the existing 20 m terrain exactly.
+            anchor_band = roads.buffer(3.)
+            geo.prepare(anchor_band)
+            selected_xy = xy[selected]
+            anchors = np.flatnonzero((edge[selected] < 4.)
+                                     & geo.intersects_xy(anchor_band, selected_xy[:, 0], selected_xy[:, 1]))
+            if len(anchors):
+                cost *= .32 / .25
+                anchor_heights = baseline[selected]
+                upper = envelope(anchor_heights, anchors)
+                lower = -envelope(-anchor_heights, anchors)
+                conflicts = lower[anchors] > upper[anchors] + .02
+                if conflicts.any():
+                    raise BoundaryGradeConflict(xy[selected][anchors[conflicts]])
+                fitted = np.clip(heights[selected], lower, upper)
+                heights[selected] = (envelope(fitted) - envelope(-fitted)) / 2.
         self.z = heights.reshape(xx.shape)
         lower = np.column_stack((xx[:-1, :-1].ravel(), yy[:-1, :-1].ravel()))
         # Every corner of a cell that intersects asphalt lies within 4 m of it.

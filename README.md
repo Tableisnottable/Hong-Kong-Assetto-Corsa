@@ -28,13 +28,16 @@ Roadside trees and other LandsD scenery are built for that detailed road area.
    in Kowloon.
 
 The 55 regional road and ground models use photographed, mipmapped asphalt
-and terrain textures at their source physical scales. Bridges, tunnels, some
-road connections, detailed roadside scenery outside the Kowloon area and
-verified driving-test routes still need authoring. The detailed Kowloon
+and terrain textures at their source physical scales. The western Argyle
+Street approaches have a LandsD survey-backed road and terrain refit.
+Flyover integration, tunnels, some road connections, detailed roadside
+scenery outside the Kowloon area and verified driving-test routes still need
+authoring. The detailed Kowloon
 lane-support and boundary-height checks pass for all four sheets and their
-transition area. The latest combined build reached the physics engine and
+transition area. An earlier combined build reached the physics engine and
 received session information. Actual driving, in-game visual comparison and
 performance benchmarking remain open.
+[Argyle Street build and checks](projects/hk01_kam_tin/STREET_DETAIL.md#argyle-street-flyover)
 
 An optional Lands Department building pass replaces matching blockout
 buildings with official 3D geometry in the ten locally covered regions. It
