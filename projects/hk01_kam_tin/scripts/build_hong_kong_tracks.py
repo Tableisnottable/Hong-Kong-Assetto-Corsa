@@ -63,10 +63,10 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def surfaces(records, bounds):
-    # Validate access and grade from OSM before fitting any centreline to ground.
+def road_lines(records, bounds):
+    """Select the at-grade vehicle roads used by both paving and the map."""
     excluded = Counter()
-    lines, buffers = [], []
+    lines = []
     for row in records:
         line = LineString(row["xy"])
         if not line.intersects(bounds):
@@ -78,7 +78,12 @@ def surfaces(records, bounds):
         else:
             width = min(28., max(2., row["width_m"]))
             lines.append((row, line, width))
-            buffers.append(line.buffer(width / 2, cap_style="flat", quad_segs=3))
+    return lines, excluded
+
+
+def surfaces(records, bounds):
+    lines, excluded = road_lines(records, bounds)
+    buffers = [line.buffer(width / 2, cap_style="flat", quad_segs=3) for _, line, width in lines]
     merged = geo.union_all(buffers, grid_size=PRECISION)
     merged = geo.intersection(merged, bounds, grid_size=PRECISION)
     return merged, lines, excluded

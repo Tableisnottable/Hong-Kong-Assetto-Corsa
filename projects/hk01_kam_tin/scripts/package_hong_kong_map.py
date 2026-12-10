@@ -11,7 +11,10 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+import shapely as geo
+from shapely.geometry import box
 
+from build_hong_kong_tracks import MASTER, road_lines
 from collect_build_data import ROOT, digest
 from prepare_route_scenery import dds_mips
 from research_quality_sources import save
@@ -206,6 +209,19 @@ def transform_region(row, destination, primary, replace_buildings=False, texture
     }
 
 
+def draw_map_roads(draw, lines, region, west, north, scale):
+    for _, line, width in lines:
+        clipped = line.intersection(region)
+        for part in geo.get_parts(clipped):
+            if part.geom_type != "LineString" or part.length < .1:
+                continue
+            points = np.asarray(part.coords)
+            pixels = np.column_stack(((points[:, 0] - west) / scale,
+                                      (north - points[:, 1]) / scale))
+            draw.line([tuple(point) for point in pixels], fill="white",
+                      width=max(1, round(width / scale)))
+
+
 def draw_map(rows, output, spawn):
     bounds = np.asarray([row["bounds"] for row in rows])
     west, south = bounds[:, :2].min(axis=0)
@@ -213,15 +229,13 @@ def draw_map(rows, output, spawn):
     size = 2048
     scale = max(east - west, north - south) / size
     image = Image.new("RGBA", (size, size))
+    draw = ImageDraw.Draw(image)
     for row in rows:
-        x0, y0, x1, y1 = row["bounds"]
-        x = round((x0 - west) / scale)
-        y = round((north - y1) / scale)
-        right = round((x1 - west) / scale)
-        bottom = round((north - y0) / scale)
-        with Image.open(row["folder"] / "map.png") as tile:
-            tile = tile.convert("RGBA").resize((right - x, bottom - y), Image.Resampling.NEAREST)
-            image.alpha_composite(tile, (x, y))
+        region_id = row["id"].replace("hk_full_", "HK_").upper()
+        path = MASTER / "regions" / region_id / "roads_grid.json"
+        region = box(*row["bounds"])
+        lines, _ = road_lines(json.loads(path.read_text(encoding="utf-8"))["roads"], region)
+        draw_map_roads(draw, lines, region, west, north, scale)
     image.save(output / "map.png")
     image.save(output / "ui/outline.png")
     (output / "data/map.ini").write_text(
