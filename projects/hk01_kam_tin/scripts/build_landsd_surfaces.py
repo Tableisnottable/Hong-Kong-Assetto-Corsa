@@ -477,7 +477,9 @@ def reuse_verified_surface_cluster(source, rows, output, tiles):
         return None
     verify_manifest(existing)
     prepared = json.loads((existing / "prepared.json").read_text(encoding="utf-8"))
-    if prepared.get("structure_geometry_verified") is not True:
+    if prepared.get("road_profile") not in {
+            "Smoothed 5 m LandsD DTM centreline profiles, blended at junctions and source edges",
+            "Smoothed 5 m LandsD DTM centreline profiles for at-grade roads only"}:
         return None
     surface_tiles = [model for model in prepared["models"] if model["sheet"] != "transition_collar"]
     if {model["sheet"] for model in surface_tiles} != {tile["sheet"] for tile in tiles}:
@@ -500,6 +502,20 @@ def reuse_verified_surface_cluster(source, rows, output, tiles):
         path = existing / model["model"]
         if digest(path) != model["sha256"] or not scan(path, require_spawns=False)["passed"]:
             return None
+    unresolved = {}
+    for region in prepared["affected_regions"]:
+        region_id = region.replace("hk_full_", "HK_").upper()
+        roads_path = MASTER / "regions" / region_id / "roads_grid.json"
+        records = json.loads(roads_path.read_text(encoding="utf-8"))["roads"]
+        lines, _ = structure_lines(records, geo.union_all([Polygon(tile["bounds_epsg2326"]) for tile in tiles]))
+        for row, _, _ in lines:
+            kind = structure_kind(row)
+            identity = ":".join(str(row.get(key, "")) for key in ("osm_id", "part", "regional_part"))
+            unresolved.setdefault(kind, set()).add(identity)
+    prepared["unresolved_grade_separated_source_parts"] = {
+        kind: sorted(identities) for kind, identities in unresolved.items()}
+    prepared["unresolved_grade_separated_segments"] = {
+        kind: len(identities) for kind, identities in unresolved.items()}
     output.mkdir()
     for name in verify_manifest(existing)["files"]:
         path = existing / name
