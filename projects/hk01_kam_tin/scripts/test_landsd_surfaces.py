@@ -50,6 +50,9 @@ class LandsDSurfaceTests(unittest.TestCase):
         clusters = connected_tile_clusters(tiles)
         self.assertEqual([[tile["sheet"] for tile in cluster] for cluster in clusters],
                          [["west", "east"], ["remote"]])
+        collar_clusters = connected_tile_clusters(tiles, tolerance=121.)
+        self.assertEqual([[tile["sheet"] for tile in cluster] for cluster in collar_clusters],
+                         [["west", "east", "remote"]])
 
     def test_road_sliver_height_uses_exported_float32_positions(self):
         class Plane:

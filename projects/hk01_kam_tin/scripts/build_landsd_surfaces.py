@@ -513,7 +513,7 @@ def build(source, rows, output):
     """Build each connected survey-sheet cluster and combine the map references."""
     output.mkdir()
     prepared = json.loads((source / "prepared_sources.json").read_text(encoding="utf-8"))
-    clusters = connected_tile_clusters(prepared["tiles"])
+    clusters = connected_tile_clusters(prepared["tiles"], tolerance=SOURCE_COLLAR_M * 2. + .05)
     temporary = output / ".clusters"
     temporary.mkdir()
     summaries = []
@@ -530,7 +530,10 @@ def build(source, rows, output):
     affected, models, collar_area = {}, [], 0.
     structure_parts = {}
     for folder, summary in summaries:
-        masks.append(shape(summary["replacement_mask_game_xz"]))
+        mask = shape(summary["replacement_mask_game_xz"])
+        if any(mask.intersection(other).area > .01 for other in masks):
+            raise ValueError("Detailed surface cluster replacement masks overlap")
+        masks.append(mask)
         source_masks.append(shape(summary["source_mask_game_xz"]))
         affected.update(summary["affected_regions"])
         models.extend(summary["models"])
