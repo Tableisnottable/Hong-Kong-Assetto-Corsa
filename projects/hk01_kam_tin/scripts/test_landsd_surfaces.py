@@ -8,15 +8,49 @@ from PIL import Image
 import shapely as geo
 from shapely.geometry import box
 
-from build_landsd_surfaces import (RoadHeightfield, clip_attributes, road_transition_coverage,
-                                    road_triangle_mesh, triangle_mesh)
+from build_landsd_surfaces import (RoadHeightfield, clip_attributes, connected_tile_clusters,
+                                    road_transition_coverage, road_triangle_mesh, triangle_mesh)
 from kn5_test_writer import export_arrays
 from package_hong_kong_map import ORIGIN, transform_region
+from build_hong_kong_tracks import structure_kind, structure_lines, surfaces
 from verify_track import scan, support
 from verify_landsd_install import check_boundary_seams
 
 
 class LandsDSurfaceTests(unittest.TestCase):
+    def test_bridge_and_tunnel_candidates_are_separate_from_access_review_roads(self):
+        def record(name, xy, tags, access="public_candidate"):
+            return {"xy": xy, "tags": tags, "access_state": access,
+                    "grade_review_required": True, "width_m": 8.}
+
+        records = [
+            record("bridge", [[0, 0], [20, 0]], {"highway": "primary", "bridge": "yes"}),
+            record("tunnel", [[0, 10], [20, 10]], {"highway": "secondary", "tunnel": "yes"}),
+            record("underpass", [[0, 15], [20, 15]], {"highway": "tertiary", "layer": "-1"}),
+            record("restricted", [[0, 20], [20, 20]], {"highway": "service", "bridge": "yes"}, "restricted_review"),
+        ]
+        _, ordinary, _ = surfaces(records, box(-1, -1, 21, 21))
+        roads, at_grade, excluded = surfaces(records, box(-1, -1, 21, 21))
+        structures, structure_excluded = structure_lines(records, box(-1, -1, 21, 21))
+
+        self.assertEqual(len(at_grade), 0)
+        self.assertTrue(roads.is_empty)
+        self.assertEqual([row[0]["xy"] for row in structures],
+                         [records[0]["xy"], records[1]["xy"], records[2]["xy"]])
+        self.assertEqual([structure_kind(row[0]) for row in structures], ["bridge", "tunnel", "underpass"])
+        self.assertEqual(excluded["restricted_review"], 1)
+        self.assertEqual(structure_excluded["restricted_review"], 1)
+
+    def test_adjacent_survey_sheets_share_a_cluster_but_distant_sheets_do_not(self):
+        tiles = [
+            {"sheet": "west", "bounds_epsg2326": [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]},
+            {"sheet": "east", "bounds_epsg2326": [[10, 0], [20, 0], [20, 10], [10, 10], [10, 0]]},
+            {"sheet": "remote", "bounds_epsg2326": [[100, 100], [110, 100], [110, 110], [100, 110], [100, 100]]},
+        ]
+        clusters = connected_tile_clusters(tiles)
+        self.assertEqual([[tile["sheet"] for tile in cluster] for cluster in clusters],
+                         [["west", "east"], ["remote"]])
+
     def test_road_sliver_height_uses_exported_float32_positions(self):
         class Plane:
             def height(self, xy):

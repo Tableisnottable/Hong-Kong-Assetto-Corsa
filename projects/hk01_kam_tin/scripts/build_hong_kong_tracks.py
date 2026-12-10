@@ -81,6 +81,36 @@ def road_lines(records, bounds):
     return lines, excluded
 
 
+def structure_kind(row):
+    """Classify a grade-separated road segment without fitting it to ground."""
+    tags = row.get("tags", {})
+    if tags.get("tunnel", "no") != "no" or tags.get("covered", "no") != "no":
+        return "tunnel"
+    if tags.get("bridge", "no") != "no":
+        return "bridge"
+    try:
+        layer = int(tags.get("layer", "0"))
+    except (TypeError, ValueError):
+        layer = 0
+    return "bridge" if layer > 0 else "underpass" if layer < 0 else "grade_separated"
+
+
+def structure_lines(records, bounds):
+    """Select accessible grade-separated roads for a separate elevation pass."""
+    excluded = Counter()
+    lines = []
+    for row in records:
+        line = LineString(row["xy"])
+        if not line.intersects(bounds):
+            continue
+        if row["access_state"] != "public_candidate":
+            excluded[row["access_state"]] += 1
+        elif row["grade_review_required"]:
+            width = min(28., max(2., row["width_m"]))
+            lines.append((row, line, width))
+    return lines, excluded
+
+
 def surfaces(records, bounds):
     lines, excluded = road_lines(records, bounds)
     buffers = [line.buffer(width / 2, cap_style="flat", quad_segs=3) for _, line, width in lines]

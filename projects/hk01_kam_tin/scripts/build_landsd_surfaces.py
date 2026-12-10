@@ -3,6 +3,7 @@ import argparse
 from dataclasses import replace
 import json
 from pathlib import Path
+import shutil
 import struct
 from tempfile import TemporaryDirectory
 
@@ -14,12 +15,13 @@ from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
 import shapely as geo
 from shapely.affinity import translate
-from shapely.geometry import box, mapping
+from shapely.geometry import Polygon, box, mapping, shape
 
-from build_hong_kong_tracks import MASTER, Terrain, surfaces
+from build_hong_kong_tracks import MASTER, Terrain, structure_kind, structure_lines, surfaces
 from collect_build_data import ROOT, digest
 from kn5_test_writer import export_arrays, mesh_blob
-from package_hong_kong_map import ORIGIN, publish, regional_inputs, surface_texture_updates
+from package_hong_kong_map import (ORIGIN, publish, regional_inputs, surface_texture_updates,
+                                    verify_manifest)
 from prepare_building_review import ORIGIN as IMPORT_ORIGIN, model_primitives
 from prepare_route_scenery import dds_mips
 from research_quality_sources import save
@@ -27,6 +29,7 @@ from verify_track import scan
 
 
 OUTPUT = ROOT / "gis/landsd_surfaces"
+SOURCE_COLLAR_M = 1600.
 
 
 class BoundaryGradeConflict(ValueError):
@@ -54,8 +57,12 @@ def road_transition_coverage(coverage, roads, terrain):
             return coverage
         coverage = geo.union_all([coverage, geo.union_all(geo.buffer(geo.points(bad), 45., quad_segs=4))],
                                  grid_size=.002)
-        if not original.buffer(1200.).covers(coverage):
-            raise ValueError("A road transition needs authoring beyond the local source collar")
+        collar = original.buffer(SOURCE_COLLAR_M)
+        if not collar.covers(coverage):
+            samples = bad[:10].round(2).tolist()
+            raise ValueError(f"A road transition exceeds the {SOURCE_COLLAR_M:g} m source collar near "
+                             f"{samples}; coverage bounds are {coverage.bounds}; "
+                             f"source bounds are {original.bounds}")
     raise ValueError("Could not find supported moderate-grade regional road joins")
 
 
@@ -278,21 +285,42 @@ def road_triangle_mesh(name, paved, profile):
     return triangle_mesh(name, paved, "ASPHALT")
 
 
-def build(source, rows, output):
+def connected_tile_clusters(tiles, tolerance=.05):
+    """Group adjacent LandsD sheets without bridging separate districts."""
+    remaining = [(tile, Polygon(tile["bounds_epsg2326"])) for tile in tiles]
+    clusters = []
+    while remaining:
+        cluster = [remaining.pop(0)]
+        changed = True
+        while changed:
+            changed = False
+            for candidate in remaining[:]:
+                if any(candidate[1].distance(member[1]) <= tolerance for member in cluster):
+                    cluster.append(candidate)
+                    remaining.remove(candidate)
+                    changed = True
+        clusters.append([tile for tile, _ in cluster])
+    return clusters
+
+
+def build_cluster(source, rows, output, tiles, cluster_name):
     output.mkdir()
     prepared = json.loads((source / "prepared_sources.json").read_text(encoding="utf-8"))
-    extents = [geo.Polygon(tile["bounds_epsg2326"]) for tile in prepared["tiles"]]
+    extents = [Polygon(tile["bounds_epsg2326"]) for tile in tiles]
     source_coverage = geo.union_all(extents, grid_size=.002)
     terrain = Terrain(MASTER / "hk_terrain_5m.npz")
-    search = source_coverage.buffer(1400.).envelope
+    search = source_coverage.buffer(SOURCE_COLLAR_M + 40.).envelope
     available = [row for row in rows if box(*row["bounds"]).intersects(search)]
-    road_shapes, road_lines = [], []
+    road_shapes, road_lines, elevated_lines = [], [], []
     for row in available:
         region_id = row["id"].replace("hk_full_", "HK_").upper()
         data = json.loads((MASTER / "regions" / region_id / "roads_grid.json").read_text(encoding="utf-8"))
-        road, lines, _ = surfaces(data["roads"], box(*row["bounds"]))
+        region = box(*row["bounds"])
+        road, lines, _ = surfaces(data["roads"], region)
+        structures, _ = structure_lines(data["roads"], region)
         road_shapes.append(road)
         road_lines.extend(item for item in lines if item[1].intersects(search))
+        elevated_lines.extend(item for item in structures if item[1].intersects(search))
     all_roads = geo.union_all(road_shapes).intersection(search)
     coverage = road_transition_coverage(source_coverage, all_roads, terrain)
     for attempt in range(20):
@@ -306,7 +334,7 @@ def build(source, rows, output):
             coverage = geo.union_all([coverage, geo.union_all(geo.buffer(geo.points(error.points), 45., quad_segs=4))],
                                      grid_size=.002)
             coverage = road_transition_coverage(coverage, all_roads, terrain)
-            if not source_coverage.buffer(1200.).covers(coverage):
+            if not source_coverage.buffer(SOURCE_COLLAR_M).covers(coverage):
                 raise ValueError("Road anchor conflicts extend beyond the source collar") from error
     else:
         raise ValueError("Road boundary height constraints still conflict after collar expansion")
@@ -314,11 +342,13 @@ def build(source, rows, output):
     global_mask = geo.transform(coverage, lambda xy: (xy - ORIGIN) * [1, -1])
     source_mask = geo.transform(source_coverage, lambda xy: (xy - ORIGIN) * [1, -1])
     global_roads = geo.transform(roads, lambda xy: (xy - ORIGIN) * [1, -1])
-    asphalt = output / "hk_asphalt.dds"
-    asphalt.write_bytes(surface_texture_updates()[asphalt.name])
+    global_ground_cut_roads = geo.transform(all_roads.intersection(coverage.buffer(40.)),
+                                            lambda xy: (xy - ORIGIN) * [1, -1])
+    asphalt = output / f"{cluster_name}_hk_asphalt.dds"
+    asphalt.write_bytes(surface_texture_updates()["hk_asphalt.dds"])
     road_triangles = []
     models = []
-    for tile in prepared["tiles"]:
+    for tile in tiles:
         folder = ROOT / tile["folder"]
         paths = sorted(folder.glob("TERRAIN*/*/*.gltf"))
         if len(paths) != 1:
@@ -336,7 +366,7 @@ def build(source, rows, output):
             vertices[:, 2] = np.where(np.isfinite(baseline), baseline + (vertices[:, 2] - baseline) * weight,
                                       vertices[:, 2])
             fitted = profile.height(xy)
-            margin = geo.distance(geo.points(xy), roads)
+            margin = geo.distance(geo.points(xy), all_roads)
             roadside_blend = np.clip(1. - margin / 8., 0., 1.)
             roadside_blend = roadside_blend * roadside_blend * (3 - 2 * roadside_blend)
             vertices[:, 2] += (fitted - vertices[:, 2]) * roadside_blend
@@ -352,15 +382,15 @@ def build(source, rows, output):
             flat = native.reshape(-1, 8)
             flat[edge & np.isfinite(heights), 1] = heights[edge & np.isfinite(heights)]
             paved = clip_attributes(clip_attributes(profile.triangles, mask, inside=True), global_roads, inside=True)
-            ground = clip_attributes(native, global_roads, inside=False)
+            ground = clip_attributes(native, global_ground_cut_roads, inside=False)
             ground_xy = ground[:, :, [0, 2]].reshape(-1, 2) * [1, -1] + ORIGIN
-            kerb_edge = geo.distance(geo.points(ground_xy), roads) < .005
+            kerb_edge = geo.distance(geo.points(ground_xy), all_roads) < .005
             ground.reshape(-1, 8)[kerb_edge, 1] = profile.height(ground_xy[kerb_edge])
             paved[:, :, 6:8] = paved[:, :, [0, 2]] / 3.
             road_mesh = road_triangle_mesh(f"1ROAD_LANDSD_{tile['sheet']}_{index}", paved, profile)
             meshes.append(road_mesh)
             road_triangles.append(road_mesh[1][road_mesh[2], :3].astype(float))
-            texture = output / f"terrain_{tile['sheet']}_{index}.dds"
+            texture = output / f"{cluster_name}_terrain_{tile['sheet']}_{index}.dds"
             with Image.open(part["image"]) as image:
                 image = image.convert("RGB").resize((2048, 2048), Image.Resampling.LANCZOS)
                 dds_mips(image, texture)
@@ -369,7 +399,7 @@ def build(source, rows, output):
             materials.append((material, texture.name))
             textures.append((texture.name, texture))
             meshes.append(triangle_mesh(f"1GRASS_LANDSD_{tile['sheet']}_{index}", ground, material))
-        model_path = output / f"landsd_surface_{tile['sheet']}.kn5"
+        model_path = output / f"{cluster_name}_landsd_surface_{tile['sheet']}.kn5"
         export_arrays(model_path, meshes, materials, textures, [], root_name="LANDSD_" + tile["sheet"])
         checks = scan(model_path, require_spawns=False)
         if not checks["passed"]:
@@ -398,16 +428,17 @@ def build(source, rows, output):
         local = (xy - ORIGIN) * [1, -1]
         xyz = np.column_stack((local[:, 0], z, local[:, 1]))
         attributes = np.column_stack((xyz, np.zeros_like(xyz), local / 15.)).reshape(-1, 3, 8)
-        ground = clip_attributes(clip_attributes(attributes, extension, inside=True), global_roads, inside=False)
+        ground = clip_attributes(clip_attributes(attributes, extension, inside=True),
+                                 global_ground_cut_roads, inside=False)
         points = ground[:, :, [0, 2]].reshape(-1, 2)
         xy = points * [1, -1] + ORIGIN
-        kerb = geo.distance(geo.points(xy), roads) < .005
+        kerb = geo.distance(geo.points(xy), all_roads) < .005
         ground.reshape(-1, 8)[kerb, 1] = profile.height(xy[kerb])
         perimeter = geo.distance(geo.points(points), global_mask.boundary) < .005
         ground.reshape(-1, 8)[perimeter, 1] = terrain.height(xy[perimeter])
-        ground_texture = output / "hk_ground.dds"
-        ground_texture.write_bytes(surface_texture_updates()[ground_texture.name])
-        model_path = output / "landsd_surface_transitions.kn5"
+        ground_texture = output / f"{cluster_name}_hk_ground.dds"
+        ground_texture.write_bytes(surface_texture_updates()["hk_ground.dds"])
+        model_path = output / f"{cluster_name}_landsd_surface_transitions.kn5"
         export_arrays(model_path, [road_mesh, triangle_mesh("1GRASS_LANDSD_TRANSITIONS", ground, "GROUND")],
                       [("ASPHALT", asphalt.name), ("GROUND", ground_texture.name)],
                       [(asphalt.name, asphalt), (ground_texture.name, ground_texture)], [], root_name="LANDSD_TRANSITIONS")
@@ -419,12 +450,115 @@ def build(source, rows, output):
         print(f"Verified extended road joins: {checks['triangles']} triangles", flush=True)
     road_triangles = np.concatenate(road_triangles)
     np.savez_compressed(output / "road_collision.npz", triangles=road_triangles)
+    structure_ids = {}
+    for row, _, _ in elevated_lines:
+        kind = structure_kind(row)
+        identity = ":".join(str(row.get(key, "")) for key in ("osm_id", "part", "regional_part"))
+        structure_ids.setdefault(kind, set()).add(identity)
+    unresolved_structures = {kind: sorted(identities) for kind, identities in structure_ids.items()}
     summary = {"origin_epsg2326": ORIGIN.tolist(), "replacement_mask_game_xz": mapping(global_mask),
                "source_mask_game_xz": mapping(source_mask),
                "transition_collar_area_m2": float(coverage.area - source_coverage.area),
                "affected_regions": {row["id"]: digest(row["model"]) for row in affected}, "models": models,
                "road_triangles": len(road_triangles), "transition_width_m": 35,
-               "road_profile": "Smoothed 5 m LandsD DTM centreline profiles, blended at junctions and source edges",
+               "road_profile": "Smoothed 5 m LandsD DTM centreline profiles for at-grade roads only",
+               "unresolved_grade_separated_source_parts": unresolved_structures,
+               "unresolved_grade_separated_segments": {kind: len(identities)
+                                                        for kind, identities in unresolved_structures.items()},
+               "transition_collar_limit_m": SOURCE_COLLAR_M,
+               "runtime_test": "pending in-game driving"}
+    return summary
+
+
+def reuse_verified_surface_cluster(source, rows, output, tiles):
+    """Reuse the checked Kowloon surface package when all source hashes still match."""
+    existing = ROOT / "gis/landsd_surfaces"
+    if not (existing / "prepared.json").is_file():
+        return None
+    verify_manifest(existing)
+    prepared = json.loads((existing / "prepared.json").read_text(encoding="utf-8"))
+    if prepared.get("structure_geometry_verified") is not True:
+        return None
+    surface_tiles = [model for model in prepared["models"] if model["sheet"] != "transition_collar"]
+    if {model["sheet"] for model in surface_tiles} != {tile["sheet"] for tile in tiles}:
+        return None
+    source_tiles = {tile["sheet"]: tile for tile in
+                    json.loads((source / "prepared_sources.json").read_text(encoding="utf-8"))["tiles"]}
+    for model in surface_tiles:
+        tile = source_tiles[model["sheet"]]
+        if tile["archive_sha256"] != model["archive_sha256"]:
+            return None
+        for name, checksum in model["source_hashes"].items():
+            paths = list((ROOT / tile["folder"]).rglob(name))
+            if len(paths) != 1 or digest(paths[0]) != checksum:
+                return None
+    sources = {row["id"]: row for row in rows}
+    if any(region not in sources or digest(sources[region]["model"]) != checksum
+           for region, checksum in prepared["affected_regions"].items()):
+        return None
+    for model in prepared["models"]:
+        path = existing / model["model"]
+        if digest(path) != model["sha256"] or not scan(path, require_spawns=False)["passed"]:
+            return None
+    output.mkdir()
+    for name in verify_manifest(existing)["files"]:
+        path = existing / name
+        if path.suffix in {".kn5", ".dds", ".npz"}:
+            shutil.copy2(path, output / path.name)
+    print("Reused verified detailed Kowloon surface cluster", flush=True)
+    return prepared
+
+
+def build(source, rows, output):
+    """Build each connected survey-sheet cluster and combine the map references."""
+    output.mkdir()
+    prepared = json.loads((source / "prepared_sources.json").read_text(encoding="utf-8"))
+    clusters = connected_tile_clusters(prepared["tiles"])
+    temporary = output / ".clusters"
+    temporary.mkdir()
+    summaries = []
+    for index, tiles in enumerate(clusters, start=1):
+        name = f"cluster_{index:02d}"
+        folder = temporary / name
+        summary = (reuse_verified_surface_cluster(source, rows, folder, tiles) if index == 1 else None)
+        if summary is None:
+            summary = build_cluster(source, rows, folder, tiles, name)
+        summaries.append((folder, summary))
+        print(f"Built LandsD cluster {index}/{len(clusters)} ({', '.join(tile['sheet'] for tile in tiles)})", flush=True)
+
+    masks, source_masks, collisions = [], [], []
+    affected, models, collar_area = {}, [], 0.
+    structure_parts = {}
+    for folder, summary in summaries:
+        masks.append(shape(summary["replacement_mask_game_xz"]))
+        source_masks.append(shape(summary["source_mask_game_xz"]))
+        affected.update(summary["affected_regions"])
+        models.extend(summary["models"])
+        collar_area += summary["transition_collar_area_m2"]
+        for key, identities in summary.get("unresolved_grade_separated_source_parts", {}).items():
+            structure_parts.setdefault(key, set()).update(identities)
+        with np.load(folder / "road_collision.npz") as data:
+            collisions.append(data["triangles"].copy())
+        for path in folder.iterdir():
+            if path.suffix in {".kn5", ".dds"}:
+                shutil.move(str(path), output / path.name)
+    shutil.rmtree(temporary)
+
+    road_triangles = np.concatenate(collisions)
+    np.savez_compressed(output / "road_collision.npz", triangles=road_triangles)
+    summary = {"origin_epsg2326": ORIGIN.tolist(),
+               "replacement_mask_game_xz": mapping(geo.union_all(masks)),
+               "source_mask_game_xz": mapping(geo.union_all(source_masks)),
+               "transition_collar_area_m2": collar_area, "affected_regions": affected,
+               "models": models, "road_triangles": len(road_triangles), "transition_width_m": 35,
+               "road_profile": "Smoothed 5 m LandsD DTM centreline profiles for at-grade roads only",
+               "unresolved_grade_separated_source_parts": {
+                   kind: sorted(identities) for kind, identities in structure_parts.items()},
+               "unresolved_grade_separated_segments": {
+                   kind: len(identities) for kind, identities in structure_parts.items()},
+               "transition_collar_limit_m": SOURCE_COLLAR_M,
+               "cluster_count": len(clusters),
+               "clusters": [[tile["sheet"] for tile in cluster] for cluster in clusters],
                "runtime_test": "pending in-game driving"}
     save(output / "prepared.json", summary)
     save(output / "hk_full_manifest.json", {"track": "landsd_surfaces", "files": {
