@@ -8,10 +8,11 @@ from PIL import Image
 import shapely as geo
 from shapely.geometry import box
 
-from build_landsd_surfaces import (RoadHeightfield, clip_attributes, connected_tile_clusters,
+from build_landsd_surfaces import (RoadHeightfield, clip_attributes, clip_collision_triangles,
+                                    connected_tile_clusters, crop_regional_surfaces,
                                     road_transition_coverage, road_triangle_mesh, triangle_mesh)
 from kn5_test_writer import export_arrays
-from package_hong_kong_map import ORIGIN, transform_region
+from package_hong_kong_map import Kn5, ORIGIN, transform_region
 from build_hong_kong_tracks import structure_kind, structure_lines, surfaces
 from verify_track import scan, support
 from verify_landsd_install import check_boundary_seams
@@ -133,6 +134,31 @@ class LandsDSurfaceTests(unittest.TestCase):
         self.assertAlmostEqual(float(geo.area(projected).sum()), 400.)
         self.assertAlmostEqual(float(geo.area(geo.union_all(projected))), 400.)
         self.assertAlmostEqual(float(geo.area(geo.union_all(geo.polygons(inside[:, :, [0, 2]])))), 48.)
+
+    def test_cluster_ownership_clips_visual_and_collision_to_the_same_area(self):
+        mask = box(-3, -4, 3, 4)
+        collision = clip_collision_triangles(self.triangles()[:, :, :3], mask)
+        self.assertAlmostEqual(float(geo.area(geo.union_all(geo.polygons(collision[:, :, [0, 2]])))), 48.)
+
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            texture = root / "grey.png"
+            Image.new("RGB", (4, 4), (100, 100, 100)).save(texture)
+            model_path = root / "road.kn5"
+            export_arrays(model_path, [triangle_mesh("1ROAD_TEST", self.triangles(), "ASPHALT")],
+                          [("ASPHALT", "grey.png")], [("grey.png", texture)], [], root_name="TEST")
+            model = Kn5(model_path)
+            self.assertEqual(crop_regional_surfaces(model, mask, np.zeros(3), inside=True), 1)
+            model.write(model_path)
+            checks = scan(model_path, require_spawns=False)
+            self.assertTrue(checks["passed"], checks["errors"])
+            road_nodes = [node for node in model.root.children if node.name.startswith("1ROAD")]
+            vertices = np.concatenate([node.vertices[:, :3] for node in road_nodes])
+            self.assertGreater(len(vertices), 0)
+            self.assertTrue((vertices[:, 0] >= -3.001).all())
+            self.assertTrue((vertices[:, 0] <= 3.001).all())
+            self.assertTrue((vertices[:, 2] >= -4.001).all())
+            self.assertTrue((vertices[:, 2] <= 4.001).all())
 
     def test_surface_replacement_repositions_spawn_on_serialized_collision(self):
         with TemporaryDirectory() as temporary:

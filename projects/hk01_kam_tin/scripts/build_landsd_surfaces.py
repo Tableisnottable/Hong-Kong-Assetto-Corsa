@@ -20,7 +20,7 @@ from shapely.geometry import Polygon, box, mapping, shape
 from build_hong_kong_tracks import MASTER, Terrain, structure_kind, structure_lines, surfaces
 from collect_build_data import ROOT, digest
 from kn5_test_writer import export_arrays, mesh_blob
-from package_hong_kong_map import (ORIGIN, publish, regional_inputs, surface_texture_updates,
+from package_hong_kong_map import (Kn5, ORIGIN, publish, regional_inputs, surface_texture_updates,
                                     verify_manifest)
 from prepare_building_review import ORIGIN as IMPORT_ORIGIN, model_primitives
 from prepare_route_scenery import dds_mips
@@ -223,8 +223,8 @@ def clip_attributes(triangles, polygon, *, inside):
     return np.concatenate((untouched, result))
 
 
-def crop_regional_surfaces(model, global_mask, offset):
-    """Replace only road, ground and water triangles inside the detailed footprint."""
+def crop_regional_surfaces(model, global_mask, offset, *, inside=False):
+    """Keep road, ground and water triangles on one side of a map footprint."""
     mask = translate(global_mask, xoff=-float(offset[0]), yoff=-float(offset[2]))
     children = []
     changed = 0
@@ -238,9 +238,10 @@ def crop_regional_surfaces(model, global_mask, offset):
         attributes = node.vertices[:, :8][indices]
         polygons = geo.polygons(attributes[:, :, [0, 2]])
         if not geo.intersects(polygons, mask).any():
-            children.append(node)
+            if not inside:
+                children.append(node)
             continue
-        clipped = clip_attributes(attributes, mask, inside=False).astype("<f4")
+        clipped = clip_attributes(attributes, mask, inside=inside).astype("<f4")
         changed += 1
         cast, visible, _ = struct.unpack_from("3B", node.payload)
         lodout = struct.unpack_from("<f", node.payload, len(node.payload) - 21)[0]
@@ -257,6 +258,14 @@ def crop_regional_surfaces(model, global_mask, offset):
                                     vertex_offset=7, index_count=index_count, children=[]))
     model.root.children = children
     return changed
+
+
+def clip_collision_triangles(triangles, mask):
+    """Clip road collision to a cluster's exclusive replacement footprint."""
+    attributes = np.zeros((len(triangles), 3, 8), dtype=float)
+    attributes[:, :, :3] = triangles
+    clipped = clip_attributes(attributes, mask, inside=True)
+    return clipped[:, :, :3].astype(float)
 
 
 def triangle_mesh(name, attributes, material, lodout=8000.):
@@ -529,7 +538,7 @@ def build(source, rows, output):
     """Build each connected survey-sheet cluster and combine the map references."""
     output.mkdir()
     prepared = json.loads((source / "prepared_sources.json").read_text(encoding="utf-8"))
-    clusters = connected_tile_clusters(prepared["tiles"], tolerance=SOURCE_COLLAR_M * 2. + .05)
+    clusters = connected_tile_clusters(prepared["tiles"])
     temporary = output / ".clusters"
     temporary.mkdir()
     summaries = []
@@ -543,21 +552,40 @@ def build(source, rows, output):
         print(f"Built LandsD cluster {index}/{len(clusters)} ({', '.join(tile['sheet'] for tile in tiles)})", flush=True)
 
     masks, source_masks, collisions = [], [], []
-    affected, models, collar_area = {}, [], 0.
+    occupied = geo.GeometryCollection()
+    affected, models = {}, []
     structure_parts = {}
     for folder, summary in summaries:
-        mask = shape(summary["replacement_mask_game_xz"])
-        if any(mask.intersection(other).area > .01 for other in masks):
-            raise ValueError("Detailed surface cluster replacement masks overlap")
+        proposed_mask = shape(summary["replacement_mask_game_xz"])
+        mask = proposed_mask.difference(occupied)
+        if mask.is_empty or mask.area <= .01:
+            raise ValueError("A detailed surface cluster has no exclusive replacement area")
+        for model in summary["models"]:
+            path = folder / model["model"]
+            kn5 = Kn5(path)
+            crop_regional_surfaces(kn5, mask, np.zeros(3), inside=True)
+            kn5.write(path)
+            checks = scan(path, require_spawns=False)
+            if not checks["passed"] or not checks["physical_mesh_hashes"]:
+                raise ValueError(f"Exclusive detailed surface failed verification: {model['model']}: "
+                                 f"{checks['errors']}")
+            model["sha256"] = digest(path)
+            model["bytes"] = path.stat().st_size
+            model["triangles"] = checks["triangles"]
+            model["mesh_nodes"] = checks["mesh_nodes"]
+        with np.load(folder / "road_collision.npz") as data:
+            collision = clip_collision_triangles(data["triangles"], mask)
+        if not len(collision):
+            raise ValueError("An exclusive detailed surface has no road collision")
+        np.savez_compressed(folder / "road_collision.npz", triangles=collision)
         masks.append(mask)
+        occupied = geo.union_all([occupied, mask])
         source_masks.append(shape(summary["source_mask_game_xz"]))
         affected.update(summary["affected_regions"])
         models.extend(summary["models"])
-        collar_area += summary["transition_collar_area_m2"]
         for key, identities in summary.get("unresolved_grade_separated_source_parts", {}).items():
             structure_parts.setdefault(key, set()).update(identities)
-        with np.load(folder / "road_collision.npz") as data:
-            collisions.append(data["triangles"].copy())
+        collisions.append(collision)
         for path in folder.iterdir():
             if path.suffix in {".kn5", ".dds"}:
                 shutil.move(str(path), output / path.name)
@@ -568,7 +596,8 @@ def build(source, rows, output):
     summary = {"origin_epsg2326": ORIGIN.tolist(),
                "replacement_mask_game_xz": mapping(geo.union_all(masks)),
                "source_mask_game_xz": mapping(geo.union_all(source_masks)),
-               "transition_collar_area_m2": collar_area, "affected_regions": affected,
+               "transition_collar_area_m2": float(occupied.area - geo.union_all(source_masks).area),
+               "affected_regions": affected,
                "models": models, "road_triangles": len(road_triangles), "transition_width_m": 35,
                "road_profile": "Smoothed 5 m LandsD DTM centreline profiles for at-grade roads only",
                "unresolved_grade_separated_source_parts": {
