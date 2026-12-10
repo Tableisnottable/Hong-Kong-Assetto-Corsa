@@ -41,12 +41,14 @@ class BoundaryGradeConflict(ValueError):
 def road_transition_coverage(coverage, roads, terrain):
     """Move road joins away from steep coarse-terrain faces before fitting them."""
     original = coverage
+    collar = original.buffer(SOURCE_COLLAR_M)
+    road_band = roads.buffer(3.)
+    offsets = np.array([[1, 0], [-1, 0], [0, 1], [0, -1]])
     for _ in range(120):
-        crossing = roads.buffer(3.).intersection(coverage.boundary)
+        crossing = road_band.intersection(coverage.boundary)
         points = geo.get_coordinates(geo.segmentize(crossing, 1.))
         if not len(points):
             return coverage
-        offsets = np.array([[1, 0], [-1, 0], [0, 1], [0, -1]])
         probes = points[:, None] + offsets
         heights = terrain.height(probes.reshape(-1, 2)).reshape(-1, 4)
         grades = np.hypot(heights[:, 0] - heights[:, 1], heights[:, 2] - heights[:, 3]) / 2.
@@ -57,7 +59,6 @@ def road_transition_coverage(coverage, roads, terrain):
             return coverage
         coverage = geo.union_all([coverage, geo.union_all(geo.buffer(geo.points(bad), 45., quad_segs=4))],
                                  grid_size=.002)
-        collar = original.buffer(SOURCE_COLLAR_M)
         if not collar.covers(coverage):
             samples = bad[:10].round(2).tolist()
             raise ValueError(f"A road transition exceeds the {SOURCE_COLLAR_M:g} m source collar near "
@@ -113,16 +114,22 @@ class RoadHeightfield:
         y = np.arange(self.origin[1], north + 4., 2.)
         xx, yy = np.meshgrid(x, y)
         xy = np.column_stack((xx.ravel(), yy.ravel()))
-        distance, indices = tree.query(xy, k=min(12, len(elevations)))
+        # Road and ground blending use the grid up to 8 m outside the asphalt.
+        # Allow another 3 m for interpolation and 17 m for the kernel diagonal.
+        sample_band = roads.buffer(29.)
+        geo.prepare(sample_band)
+        sampled = geo.intersects_xy(sample_band, xy[:, 0], xy[:, 1])
+        distance, indices = tree.query(xy[sampled], k=min(12, len(elevations)))
         if indices.ndim == 1:
             distance, indices = distance[:, None], indices[:, None]
         weights = 1. / (distance * distance + 9.)
-        heights = (elevations[indices] * weights).sum(axis=1) / weights.sum(axis=1)
+        heights = np.zeros(len(xy))
+        heights[sampled] = (elevations[indices] * weights).sum(axis=1) / weights.sum(axis=1)
         heights = gaussian_filter(heights.reshape(xx.shape), 1.5).ravel()
         # Include all corners of every 2 m cell touched by the road polygon.
         corridor = roads.buffer(4.)
         geo.prepare(corridor)
-        selected = geo.intersects(corridor, geo.points(xy))
+        selected = geo.intersects_xy(corridor, xy[:, 0], xy[:, 1])
         ids = np.full(xx.size, -1, dtype=int)
         ids[selected] = np.arange(int(selected.sum()))
         grid_ids = ids.reshape(xx.shape)
@@ -150,15 +157,23 @@ class RoadHeightfield:
             return dijkstra(graph, directed=True, indices=count)[:count] + base
 
         heights[selected] = (envelope(selected_z) - envelope(-selected_z)) / 2.
-        edge = geo.distance(geo.points(xy), coverage.boundary)
+        boundary = coverage.boundary
+        near_boundary = boundary.buffer(36.)
+        geo.prepare(near_boundary)
+        near = sampled & geo.intersects_xy(near_boundary, xy[:, 0], xy[:, 1])
+        edge = np.full(len(xy), 35.)
+        edge[near] = geo.distance(geo.points(xy[near]), boundary)
         blend = np.clip(edge / 35., 0., 1.)
         blend = blend * blend * (3 - 2 * blend)
         baseline = terrain.height(xy)
         heights = np.where(np.isfinite(baseline), baseline + (heights - baseline) * blend, heights)
         # Fix the regional joins while bounding gradients throughout the collar.
         # The aligned 2 m grid subdivides the existing 20 m terrain exactly.
+        anchor_band = roads.buffer(3.)
+        geo.prepare(anchor_band)
+        selected_xy = xy[selected]
         anchors = np.flatnonzero((edge[selected] < 4.)
-                                 & geo.intersects(roads.buffer(3.), geo.points(xy[selected])))
+                                 & geo.intersects_xy(anchor_band, selected_xy[:, 0], selected_xy[:, 1]))
         if len(anchors):
             cost *= .32 / .25
             anchor_heights = baseline[selected]
@@ -171,6 +186,8 @@ class RoadHeightfield:
             heights[selected] = (envelope(fitted) - envelope(-fitted)) / 2.
         self.z = heights.reshape(xx.shape)
         lower = np.column_stack((xx[:-1, :-1].ravel(), yy[:-1, :-1].ravel()))
+        # Every corner of a cell that intersects asphalt lies within 4 m of it.
+        lower = lower[grid_ids[:-1, :-1].ravel() >= 0]
         corners = lower[:, None] + np.array([[0, 0], [2, 0], [2, 2], [0, 2]])
         points = corners[:, [[0, 1, 2], [0, 2, 3]]].reshape(-1, 3, 2)
         local = points - ORIGIN
