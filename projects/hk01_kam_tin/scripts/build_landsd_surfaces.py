@@ -29,7 +29,7 @@ from verify_track import scan
 
 
 OUTPUT = ROOT / "gis/landsd_surfaces"
-SOURCE_COLLAR_M = 1800.
+SOURCE_COLLAR_M = 2000.
 
 
 class BoundaryGradeConflict(ValueError):
