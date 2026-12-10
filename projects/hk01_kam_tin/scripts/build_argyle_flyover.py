@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 import shapely as geo
-from shapely.geometry import LineString, Point, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box, shape
 
 from build_hong_kong_tracks import MASTER
 from build_landsd_surfaces import triangle_mesh
@@ -23,6 +23,7 @@ from verify_track import scan, support
 
 SOURCE_MODELS = ROOT / "source/full_map_visualisation/extracted/11-NW-20A/INFRASTRUCTURE"
 SPOT_HEIGHTS = ROOT / "gis/argyle_flyover/iB1000_SpotHeight_argyle_flyover_grid.json"
+TRANSPORT_LINES = SPOT_HEIGHTS.with_name("iB1000_CartoTransLine_argyle_flyover_grid.json")
 GROUND = ROOT / "gis/landsd_surfaces"
 OUTPUT = ROOT / "gis/argyle_flyover/road_candidate"
 SURVEY_BOUNDS = (836110., 820130., 836680., 820460.)
@@ -30,6 +31,7 @@ CARRIAGEWAYS = {
     "WESTBOUND": (99696743, 132105697, 132105698),
     "EASTBOUND": (99696737, 132105696, 132105695),
 }
+EAST_OUTER_MARGIN_IDS = {"1910275532", "1100906024", "1100906408", "1100906412", "1100918721"}
 
 
 def fetch_survey(output):
@@ -119,7 +121,28 @@ def ground_elevations(folder):
     return Elevations(np.concatenate(ground["1ROAD"])), Elevations(np.concatenate(ground["1GRASS"]))
 
 
-def cross_sections(line, opposite, width, source, ground):
+def east_outer_margin(path):
+    features = json.loads(path.read_text(encoding="utf-8"))["features"]
+    margins = {feature["properties"]["CARTOTRANSPORTATIONLINEID"]: shape(feature["geometry"])
+               for feature in features
+               if feature["properties"].get("CARTOTRANSPORTATIONLINEID") in EAST_OUTER_MARGIN_IDS}
+    if margins.keys() != EAST_OUTER_MARGIN_IDS:
+        raise ValueError("Missing an iB1000 eastbound flyover or approach margin")
+    return geo.union_all(list(margins.values()))
+
+
+def survey_offsets(stations, centres, lateral, margin):
+    rays = geo.linestrings(np.stack((centres - .65 * lateral, centres + 5. * lateral), axis=1))
+    hits, rows = geo.get_coordinates(geo.intersection(rays, margin), return_index=True)
+    if not len(rows) or (np.diff(rows) == 0).any():
+        raise ValueError("Ambiguous eastbound margin intersection")
+    if np.diff(np.r_[stations[0], stations[rows], stations[-1]]).max() > 20.:
+        raise ValueError("The eastbound survey margin has an unsupported gap")
+    offsets = np.sum((hits - centres[rows]) * lateral[rows], axis=1)
+    return np.interp(stations, stations[rows], offsets), len(rows)
+
+
+def cross_sections(line, opposite, width, source, ground, margin=None):
     nodes = np.asarray(line.coords)
     chainages = np.r_[0., np.cumsum(np.linalg.norm(np.diff(nodes, axis=0), axis=1))]
     stations = np.unique(np.r_[chainages, np.linspace(0., line.length, int(np.ceil(line.length)) + 1)])
@@ -160,9 +183,13 @@ def cross_sections(line, opposite, width, source, ground):
         raise ValueError("Carriageway separation needs an authored junction")
     left = np.where(lateral_spacing < 0, -inside, -width / 2.)
     right = np.where(lateral_spacing > 0, inside, width / 2.)
-    offsets = np.column_stack((left, np.zeros(len(left)), right))
+    survey_count = 0
+    if margin is not None:
+        outer, survey_count = survey_offsets(stations, centres, lateral, margin)
+        right = np.minimum(right, outer)
+    offsets = np.column_stack((left, (left + right) / 2., right))
     sections = centres[:, None, :] + lateral[:, None, :] * offsets[:, :, None]
-    return stations, sections, heights, measured, float(intervals.max()), float(grade.max())
+    return stations, sections, heights, measured, float(intervals.max()), float(grade.max()), survey_count
 
 
 def road_mesh(name, sections, heights, stations):
@@ -176,17 +203,18 @@ def road_mesh(name, sections, heights, stations):
     return triangle_mesh("1ROAD_ARGYLE_" + name, vertices[faces.reshape(-1, 3)], "ASPHALT")
 
 
-def build(output, spot_path, ground_folder):
+def build(output, spot_path, ground_folder, transport_lines=TRANSPORT_LINES):
     source_path, = SOURCE_MODELS.rglob("I361262015407063A0.gltf")
     roads_path = MASTER / "regions/HK_E834_N816/roads_grid.json"
     ways = list(load_carriageways(roads_path))
     reference = infrastructure_tops(source_path)
     approach_roads, terrain = ground_elevations(ground_folder)
     spots = json.loads(spot_path.read_text(encoding="utf-8"))["features"]
+    east_margin = east_outer_margin(transport_lines)
     meshes, reports, footprints, probe_data = [], [], [], {}
     for (name, line, width), (_, opposite, _) in zip(ways, reversed(ways)):
-        stations, sections, heights, measured, gap, grade = cross_sections(
-            line, opposite, width, reference, approach_roads)
+        stations, sections, heights, measured, gap, grade, margin_probes = cross_sections(
+            line, opposite, width, reference, approach_roads, east_margin if name == "EASTBOUND" else None)
         mesh = road_mesh(name, sections, heights, stations)
         meshes.append(mesh)
         deck_triangles = mesh[1][mesh[2], :3]
@@ -202,6 +230,10 @@ def build(output, spot_path, ground_folder):
         road_y = approach_roads.highest(checks.reshape(-1, 2)).reshape(checks.shape[:2])
         existing = np.fmax(ground_y, road_y)
         intrusion = existing - heights[:, None]
+        # These probes are beyond the junctions where the deck meets the at-grade pavement.
+        crossings = (stations >= 30.) & (stations <= line.length - 30.)
+        clearance = (heights[:, None] - road_y)[crossings]
+        clearance = clearance[np.isfinite(clearance)]
         probe_data[f"{name.lower()}_xy_epsg2326"] = checks
         probe_data[f"{name.lower()}_road_y_m"] = heights
         probe_data[f"{name.lower()}_existing_ground_y_m"] = ground_y
@@ -222,10 +254,13 @@ def build(output, spot_path, ground_folder):
         reports.append({"carriageway": name, "ways": CARRIAGEWAYS[name], "length_m": round(line.length, 2),
                         "mapped_width_m": width, "candidate_width_m": np.round([widths.min(), widths.max()], 2).tolist(),
                         "native_centreline_samples": int(measured.sum()),
+                        "survey_margin_samples": margin_probes,
                         "longest_interpolated_gap_m": round(gap, 2), "maximum_grade": round(grade, 4),
                         "collision_probes": errors.size,
                         "ground_or_road_intrusion_probes": int((intrusion[1:-1] > .05).sum()),
                         "existing_road_intrusion_probes": int(((road_y - heights[:, None])[1:-1] > .05).sum()),
+                        "road_crossing_probe_count": len(clearance),
+                        "minimum_road_to_deck_separation_m": round(float(clearance.min()), 3) if len(clearance) else None,
                         "maximum_ground_or_road_intrusion_m": round(float(np.nanmax(intrusion)), 3),
                         "elevated_survey_points": measurements})
 
@@ -246,7 +281,8 @@ def build(output, spot_path, ground_folder):
          "origin_epsg2326": ORIGIN.tolist(), "landsd_infrastructure_model": source_path.name,
          "carriageway_overlap_m2": overlap,
          "source_mesh_sha256": digest(source_path), "roads_grid_sha256": digest(roads_path),
-         "spot_heights_sha256": digest(spot_path), "carriageways": reports})
+         "spot_heights_sha256": digest(spot_path), "transport_linework_sha256": digest(transport_lines),
+         "carriageways": reports})
     save(output / "hk_full_manifest.json", {"track": "argyle_flyover_road_candidate", "files": {
         path.name: digest(path) for path in output.iterdir() if path.is_file()}})
     print(json.dumps(reports, indent=2), flush=True)
@@ -256,6 +292,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fetch-survey", action="store_true", help="Fetch and clip the LandsD iB1000 sheets")
     parser.add_argument("--spot-heights", type=Path, default=SPOT_HEIGHTS)
+    parser.add_argument("--transport-lines", type=Path, default=TRANSPORT_LINES)
     parser.add_argument("--ground", type=Path, default=GROUND)
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
@@ -265,7 +302,7 @@ def main():
     with TemporaryDirectory(dir=args.output.parent, prefix=".argyle_") as temporary:
         staged = Path(temporary) / "candidate"
         staged.mkdir()
-        build(staged, args.spot_heights, args.ground)
+        build(staged, args.spot_heights, args.ground, args.transport_lines)
         publish(staged, args.output)
 
 

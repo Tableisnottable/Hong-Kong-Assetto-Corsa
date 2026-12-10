@@ -28,8 +28,8 @@ Roadside trees and other LandsD scenery are built for that detailed road area.
    in Kowloon.
 
 The 55 regional road and ground models use photographed, mipmapped asphalt
-and terrain textures at their source physical scales. The western Argyle
-Street approaches have a LandsD survey-backed road and terrain refit.
+and terrain textures at their source physical scales. The Argyle Street
+approaches and roads beneath the flyover have a LandsD survey-backed refit.
 Flyover integration, tunnels, some road connections, detailed roadside
 scenery outside the Kowloon area and verified driving-test routes still need
 authoring. The detailed Kowloon

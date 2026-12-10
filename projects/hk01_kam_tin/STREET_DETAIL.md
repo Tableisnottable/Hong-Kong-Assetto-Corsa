@@ -61,35 +61,41 @@ Six westbound checks against iB1000 elevated spot heights agree within
 
 The KN5 passed structural checks and 3,369 wheel-position probes on the
 candidate mesh. Each inner edge stops short of the midpoint between the
-carriageway centrelines, giving candidate widths of 5.45–6.31 m with no
-collision overlap. The western approach refit uses LandsD terrain from
-`11-NW-20A` and a 45 m blend to the surrounding roads and terrain. Seven
+carriageway centrelines. The eastbound outer edge follows iB1000 flyover
+and road-margin linework, giving candidate widths of 3.12–5.68 m eastbound
+and 5.45–6.31 m westbound with no collision overlap.
+
+The at-grade refit uses LandsD terrain from `11-NW-20A` and `11-NW-15C`
+and blends into the surrounding roads and terrain. Seven
 checks on the lower road agree with iB1000 spot heights within 0.32 m,
 compared with a worst error of 7.08 m before the refit. The resulting
 Kowloon surfaces passed 24,831 lane probes and 844 checks at the joins to
 regional terrain.
 
-The refit removed all 60 sampled road intrusions through the flyover deck.
-The bridge candidate still has 352 ground intrusion probes around the eastern
-approach, with a maximum of 1.33 m. Crossing headroom and the deck joins
-remain under review. The game-test build includes the western ground refit
-and the bridge geometry is available as a separate review package.
+The refit and survey margin removed the sampled road intrusions through the
+deck. At 547 crossing probes at least 30 m from the deck ends, the minimum
+road-to-deck surface separation was 4.80 m. Deck thickness, barriers and
+headroom still need a physical clearance review. There are 48 remaining
+ground intrusion probes, with a maximum of 0.22 m. The game-test build
+includes the at-grade refit. The flyover deck is available as a separate
+review package pending terrain clearance and joined approaches.
 
 With the LandsD `11-NW-20A` individualised models, Hong Kong master, and
 Kowloon detailed surfaces prepared, run from the repository root.
 
 ```powershell
 python projects/hk01_kam_tin/scripts/build_argyle_flyover.py --fetch-survey
-python projects/hk01_kam_tin/scripts/refit_argyle_ground.py
-python projects/hk01_kam_tin/scripts/build_argyle_flyover.py --ground projects/hk01_kam_tin/gis/argyle_flyover/refitted_surfaces --output projects/hk01_kam_tin/gis/argyle_flyover/refitted_road_candidate
+python projects/hk01_kam_tin/scripts/collect_visualisation_tiles.py --sheet 11-NW-15C
+python projects/hk01_kam_tin/scripts/refit_argyle_ground.py --full-approaches
+python projects/hk01_kam_tin/scripts/build_argyle_flyover.py --ground projects/hk01_kam_tin/gis/argyle_flyover/full_approach_surfaces --output projects/hk01_kam_tin/gis/argyle_flyover/full_approach_road_candidate
 ```
 
-The candidate KN5 and clearance data are written locally to
-`projects/hk01_kam_tin/gis/argyle_flyover/road_candidate/`. The survey
+The updated candidate KN5 and clearance data are written locally to
+`projects/hk01_kam_tin/gis/argyle_flyover/full_approach_road_candidate/`. The survey
 download can be omitted after the iB1000 extracts have been prepared.
-Use `projects/hk01_kam_tin/gis/argyle_flyover/refitted_surfaces/` as
-`--landsd-surfaces` when packaging the full-territory track with the western
-approach refit.
+Use `projects/hk01_kam_tin/gis/argyle_flyover/full_approach_surfaces/` as
+`--landsd-surfaces` when packaging the full-territory track with the at-grade
+refit.
 
 ## Rebuild the local review
 
