@@ -29,7 +29,7 @@ from verify_track import scan
 
 
 OUTPUT = ROOT / "gis/landsd_surfaces"
-SOURCE_COLLAR_M = 2200.
+SOURCE_COLLAR_M = 3200.
 
 
 class BoundaryGradeConflict(ValueError):
@@ -41,7 +41,7 @@ class BoundaryGradeConflict(ValueError):
 def road_transition_coverage(coverage, roads, terrain):
     """Move road joins away from steep coarse-terrain faces before fitting them."""
     original = coverage
-    for _ in range(60):
+    for _ in range(120):
         crossing = roads.buffer(3.).intersection(coverage.boundary)
         points = geo.get_coordinates(geo.segmentize(crossing, 1.))
         if not len(points):
