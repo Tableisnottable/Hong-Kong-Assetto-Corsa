@@ -60,10 +60,11 @@ Six westbound checks against iB1000 elevated spot heights agree within
 0.16 m. Those points do not provide an equivalent eastbound check.
 
 The KN5 passed structural checks and 3,369 wheel-position probes on the
-candidate mesh. Each inner edge stops short of the midpoint between the
-carriageway centrelines. The eastbound outer edge follows iB1000 flyover
-and road-margin linework, giving candidate widths of 3.12–5.68 m eastbound
-and 5.45–6.31 m westbound with no collision overlap.
+candidate mesh. All four deck ends now meet the connected at-grade road
+geometry across seven probes each. The maximum sampled height difference at
+these joins is 5.4 mm. The eastbound outer edge follows iB1000 flyover and
+road-margin linework. The westbound approach tapers from 3.2 m to 6.4 m, and
+the eastbound candidate width is 3.19–5.68 m.
 
 The at-grade refit uses LandsD terrain from `11-NW-20A` and `11-NW-15C`
 and blends into the surrounding roads and terrain. Seven
@@ -72,13 +73,15 @@ compared with a worst error of 7.08 m before the refit. The resulting
 Kowloon surfaces passed 24,831 lane probes and 844 checks at the joins to
 regional terrain.
 
-The refit and survey margin removed the sampled road intrusions through the
-deck. At 547 crossing probes at least 30 m from the deck ends, the minimum
-road-to-deck surface separation was 4.80 m. Deck thickness, barriers and
-headroom still need a physical clearance review. There are 48 remaining
-ground intrusion probes, with a maximum of 0.22 m. The game-test build
-includes the at-grade refit. The flyover deck is available as a separate
-review package pending terrain clearance and joined approaches.
+The refit and survey margin removed the sampled lower-road intrusions through
+the deck. At 547 crossing probes at least 30 m from the deck ends, the minimum
+road-to-deck surface separation is 4.80 m. A local terrain-clearance package
+cuts the overlapping terrain faces below both deck meshes with an 8 cm design
+gap. It changed 58 faces in `11-NW-20A` and one face in the transition model.
+The lower-road collision data hash is unchanged by those terrain cuts.
+Deck thickness, barriers, headroom, and two infrastructure scenery models
+still need physical clearance review. The deck and terrain-clearance package
+remain local review artifacts. They have not been installed or tested in-game.
 
 With the LandsD `11-NW-20A` individualised models, Hong Kong master, and
 Kowloon detailed surfaces prepared, run from the repository root.
@@ -88,10 +91,12 @@ python projects/hk01_kam_tin/scripts/build_argyle_flyover.py --fetch-survey
 python projects/hk01_kam_tin/scripts/collect_visualisation_tiles.py --sheet 11-NW-15C
 python projects/hk01_kam_tin/scripts/refit_argyle_ground.py --full-approaches
 python projects/hk01_kam_tin/scripts/build_argyle_flyover.py --ground projects/hk01_kam_tin/gis/argyle_flyover/full_approach_surfaces --output projects/hk01_kam_tin/gis/argyle_flyover/full_approach_road_candidate
+python projects/hk01_kam_tin/scripts/clear_argyle_deck.py --source projects/hk01_kam_tin/gis/argyle_flyover/full_approach_surfaces --candidate projects/hk01_kam_tin/gis/argyle_flyover/full_approach_road_candidate --output projects/hk01_kam_tin/gis/argyle_flyover/deck_clearance_surfaces
 ```
 
 The updated candidate KN5 and clearance data are written locally to
-`projects/hk01_kam_tin/gis/argyle_flyover/full_approach_road_candidate/`. The survey
+`projects/hk01_kam_tin/gis/argyle_flyover/full_approach_road_candidate/` and
+`projects/hk01_kam_tin/gis/argyle_flyover/deck_clearance_surfaces/`. The survey
 download can be omitted after the iB1000 extracts have been prepared.
 Use `projects/hk01_kam_tin/gis/argyle_flyover/full_approach_surfaces/` as
 `--landsd-surfaces` when packaging the full-territory track with the at-grade
