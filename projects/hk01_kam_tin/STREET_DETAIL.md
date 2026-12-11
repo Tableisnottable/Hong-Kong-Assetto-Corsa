@@ -79,9 +79,13 @@ road-to-deck surface separation is 4.80 m. A local terrain-clearance package
 cuts the overlapping terrain faces below both deck meshes with an 8 cm design
 gap. It changed 58 faces in `11-NW-20A` and one face in the transition model.
 The lower-road collision data hash is unchanged by those terrain cuts.
-Deck thickness, barriers, headroom, and two infrastructure scenery models
-still need physical clearance review. The deck and terrain-clearance package
-remain local review artifacts. They have not been installed or tested in-game.
+The upper roadway scenery audit found 155 intersecting faces in two
+infrastructure models. Of those, 48 face upward. The audit uses the inner
+75% of the deck width and a band from 2 cm to 2 m above the serialized
+road surface. Its local report records the affected nodes and face indices,
+including vertical faces, for scenery refitting. Lower-road headroom and
+barrier placement still need review. The deck and terrain-clearance package
+remain local review artifacts pending installation and an in-game drive.
 
 With the LandsD `11-NW-20A` individualised models, Hong Kong master, and
 Kowloon detailed surfaces prepared, run from the repository root.
@@ -92,6 +96,7 @@ python projects/hk01_kam_tin/scripts/collect_visualisation_tiles.py --sheet 11-N
 python projects/hk01_kam_tin/scripts/refit_argyle_ground.py --full-approaches
 python projects/hk01_kam_tin/scripts/build_argyle_flyover.py --ground projects/hk01_kam_tin/gis/argyle_flyover/full_approach_surfaces --output projects/hk01_kam_tin/gis/argyle_flyover/full_approach_road_candidate
 python projects/hk01_kam_tin/scripts/clear_argyle_deck.py --source projects/hk01_kam_tin/gis/argyle_flyover/full_approach_surfaces --candidate projects/hk01_kam_tin/gis/argyle_flyover/full_approach_road_candidate --output projects/hk01_kam_tin/gis/argyle_flyover/deck_clearance_surfaces
+python projects/hk01_kam_tin/scripts/audit_argyle_scenery.py projects/hk01_kam_tin/gis/landsd_scenery/landsd_kowloon_scenery.kn5
 ```
 
 The updated candidate KN5 and clearance data are written locally to
