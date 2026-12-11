@@ -223,10 +223,13 @@ def draw_map_roads(draw, lines, region, west, north, scale):
 
 
 def draw_map(rows, output, spawn):
+    (output / "data").mkdir(parents=True, exist_ok=True)
+    (output / "ui").mkdir(parents=True, exist_ok=True)
     bounds = np.asarray([row["bounds"] for row in rows])
     west, south = bounds[:, :2].min(axis=0)
     east, north = bounds[:, 2:].max(axis=0)
-    size = 2048
+    # Keep territory-wide road detail legible as the in-game map zooms in.
+    size = 8192
     scale = max(east - west, north - south) / size
     image = Image.new("RGBA", (size, size))
     draw = ImageDraw.Draw(image)

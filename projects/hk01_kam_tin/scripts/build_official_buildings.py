@@ -13,7 +13,8 @@ import shapely as geo
 from shapely.affinity import translate
 from shapely.geometry import box, shape
 
-from build_hong_kong_tracks import MASTER, Terrain, as_mesh, building_meshes, surfaces
+from build_hong_kong_tracks import (MASTER, Terrain, as_mesh, building_meshes,
+                                    create_building_texture, surfaces)
 from collect_build_data import ROOT, digest
 from kn5_test_writer import export_arrays
 from package_hong_kong_map import ORIGIN, publish, regional_inputs, verify_manifest
@@ -234,9 +235,8 @@ def build(folders, regions, output, textured_folders=(), texture_cache=None):
     grey = round((1.055 * .8 ** (1 / 2.4) - .055) * 255)
     base_textures = {"BUILDINGS": output / "official_fallback.png",
                      "GOV_BUILDINGS": output / "official_native_grey.png"}
-    for material, color in (("BUILDINGS", (173, 166, 146)),
-                            ("GOV_BUILDINGS", (grey, grey, grey))):
-        Image.new("RGB", (4, 4), color).save(base_textures[material])
+    create_building_texture(base_textures["BUILDINGS"], (142, 136, 126), seed=7492)
+    create_building_texture(base_textures["GOV_BUILDINGS"], (158, 158, 154), seed=18431)
     results, provenance = [], []
     primary = regions[0]
     spawn = scan(primary["model"], full=False, require_spawns=False)["logical_nodes"]["AC_PIT_0"]["matrix"]

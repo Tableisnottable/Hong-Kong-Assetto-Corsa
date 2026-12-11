@@ -331,7 +331,26 @@ def connected_tile_clusters(tiles, tolerance=.05):
     return clusters
 
 
-def build_cluster(source, rows, output, tiles, cluster_name):
+def save_cluster_checkpoint(output, checkpoint_dir, *, cluster_name, sheet, tile_index, tile_count):
+    """Keep a durable copy after each completed survey tile."""
+    if checkpoint_dir is None:
+        return
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    snapshot = checkpoint_dir / cluster_name
+    if snapshot.exists():
+        shutil.rmtree(snapshot)
+    shutil.copytree(output, snapshot)
+    save(checkpoint_dir / "checkpoint.json", {
+        "cluster": cluster_name,
+        "last_completed_sheet": sheet,
+        "completed_tiles": tile_index,
+        "tile_count": tile_count,
+        "source_folder": str(output),
+        "saved_at_utc": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+    })
+
+
+def build_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir=None):
     output.mkdir()
     prepared = json.loads((source / "prepared_sources.json").read_text(encoding="utf-8"))
     extents = [Polygon(tile["bounds_epsg2326"]) for tile in tiles]
@@ -437,6 +456,8 @@ def build_cluster(source, rows, output, tiles, cluster_name):
                        "sheet": tile["sheet"], "archive_sha256": tile["archive_sha256"],
                        "source_hashes": source_hashes})
         print(f"Verified detailed road/ground {tile['sheet']}: {checks['triangles']} triangles", flush=True)
+        save_cluster_checkpoint(output, checkpoint_dir, cluster_name=cluster_name,
+                                sheet=tile["sheet"], tile_index=index + 1, tile_count=len(tiles))
     extension = global_mask.difference(source_mask)
     if not extension.is_empty:
         paved = clip_attributes(clip_attributes(profile.triangles, extension, inside=True), global_roads, inside=True)
@@ -553,7 +574,7 @@ def reuse_verified_surface_cluster(source, rows, output, tiles):
     return prepared
 
 
-def build(source, rows, output):
+def build(source, rows, output, checkpoint_dir=None):
     """Build each connected survey-sheet cluster and combine the map references."""
     output.mkdir()
     prepared = json.loads((source / "prepared_sources.json").read_text(encoding="utf-8"))
@@ -566,7 +587,7 @@ def build(source, rows, output):
         folder = temporary / name
         summary = (reuse_verified_surface_cluster(source, rows, folder, tiles) if index == 1 else None)
         if summary is None:
-            summary = build_cluster(source, rows, folder, tiles, name)
+            summary = build_cluster(source, rows, folder, tiles, name, checkpoint_dir)
         summaries.append((folder, summary))
         print(f"Built LandsD cluster {index}/{len(clusters)} ({', '.join(tile['sheet'] for tile in tiles)})", flush=True)
 
@@ -638,12 +659,15 @@ def main():
     parser.add_argument("--source", type=Path, default=ROOT / "source/full_map_visualisation")
     parser.add_argument("--source-root", type=Path, default=ROOT / "release_full_hk/content/tracks")
     parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--checkpoint-dir", type=Path,
+                        help="Durable folder for completed survey-tile snapshots")
     args = parser.parse_args()
     rows = regional_inputs(args.source_root)
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    checkpoint_dir = args.checkpoint_dir or args.output.parent / ("." + args.output.name + "_checkpoints")
     with TemporaryDirectory(dir=args.output.parent, prefix=".landsd_surfaces_") as temporary:
         staged = Path(temporary) / "surfaces"
-        summary = build(args.source, rows, staged)
+        summary = build(args.source, rows, staged, checkpoint_dir)
         publish(staged, args.output)
     print(json.dumps({key: value for key, value in summary.items()
                       if key not in {"models", "replacement_mask_game_xz", "source_mask_game_xz"}}, indent=2))

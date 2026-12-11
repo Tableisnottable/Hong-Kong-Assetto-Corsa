@@ -114,6 +114,13 @@ python scripts/validate_and_preview.py
 
 Read `ATTRIBUTION.md` and `reports/source_manifest.json`. The terrain metadata states a 5 m grid and ±5 m accuracy at 90% confidence, based on photography from 2014–2015. Recent roadworks, retaining walls, road camber, kerbs, bridge decks and tunnel interiors need additional modelling. A 1:1 scale model is not automatically a survey-accurate reconstruction.
 
+The full-map package now renders its territory minimap and outline at 8,192 ×
+8,192 pixels so road lines remain readable when the in-game map is zoomed.
+Long LandsD surface builds keep durable per-cluster snapshots under the
+checkpoint folder shown by the build command. A completed survey tile is saved
+as soon as it verifies, with the folder retained for recovery at least every
+30 minutes during an active build.
+
 The road and terrain snapshots are retained for reproducibility. Their timestamps are separate: the OSM extract timestamp is in `reports/data_inventory.json`; the separately fetched boundary may be newer. Source-file modification dates must not be interpreted as new terrain survey dates.
 
 ## Earlier one-tile sample build

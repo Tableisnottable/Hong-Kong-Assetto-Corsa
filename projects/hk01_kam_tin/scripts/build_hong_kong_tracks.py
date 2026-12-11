@@ -29,6 +29,27 @@ COLORS = {"ASPHALT": (77, 77, 78), "GROUND": (111, 123, 87),
           "WATER": (66, 108, 130), "BUILDINGS": (173, 166, 146)}
 
 
+def create_building_texture(path, base=(142, 136, 126), seed=7492):
+    """Create a restrained tiled façade for buildings without source imagery."""
+    size = 256
+    rng = np.random.default_rng(seed)
+    pixels = np.empty((size, size, 3), dtype=np.int16)
+    pixels[:] = np.asarray(base, dtype=np.int16)
+    pixels += rng.integers(-9, 10, pixels.shape[:2])[:, :, None]
+    image = Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8), "RGB")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 0, size - 1, size - 1), outline=(92, 88, 82), width=2)
+    for floor in range(0, size, 32):
+        draw.line((0, floor, size, floor), fill=(105, 101, 95), width=2)
+        draw.line((0, floor + 29, size, floor + 29), fill=(181, 175, 162), width=1)
+        for column in range(8, size, 32):
+            shade = int(rng.integers(35, 65))
+            draw.rectangle((column, floor + 7, column + 14, floor + 22),
+                           fill=(shade, shade + 9, shade + 12), outline=(76, 78, 78))
+            draw.line((column + 7, floor + 8, column + 7, floor + 21), fill=(112, 121, 123))
+    image.save(path)
+
+
 class Terrain:
     def __init__(self, path):
         with np.load(path) as data:
@@ -443,9 +464,12 @@ def main():
         textures = {}
         for material, color in COLORS.items():
             path = staging / f"hk_{material.lower()}.png"
-            rng = np.random.default_rng(7492)
-            noise = rng.integers(-7, 8, (64, 64, 1))
-            Image.fromarray(np.clip(noise + color, 0, 255).astype(np.uint8)).save(path)
+            if material == "BUILDINGS":
+                create_building_texture(path, color)
+            else:
+                rng = np.random.default_rng(7492)
+                noise = rng.integers(-7, 8, (64, 64, 1))
+                Image.fromarray(np.clip(noise + color, 0, 255).astype(np.uint8)).save(path)
             textures[material] = path
         for region in regions:
             row = build(region, terrain, centres, textures, staging)
