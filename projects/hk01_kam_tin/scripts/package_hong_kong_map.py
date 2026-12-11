@@ -240,7 +240,7 @@ def draw_map(rows, output, spawn):
         lines, _ = road_lines(json.loads(path.read_text(encoding="utf-8"))["roads"], region)
         draw_map_roads(draw, lines, region, west, north, scale)
     image.save(output / "map.png")
-    image.save(output / "ui/outline.png")
+    image.resize((2048, 2048), Image.Resampling.LANCZOS).save(output / "ui/outline.png")
     (output / "data/map.ini").write_text(
         f"[PARAMETERS]\nWIDTH={size}\nHEIGHT={size}\nMARGIN=0\nSCALE_FACTOR={scale}\n"
         f"MAX_SIZE={size}\nX_OFFSET={ORIGIN[0]-west}\nZ_OFFSET={north-ORIGIN[1]}\nDRAWING_SIZE=10\n",
@@ -250,8 +250,9 @@ def draw_map(rows, output, spawn):
     draw = ImageDraw.Draw(preview)
     font = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", 30)
     small = ImageFont.truetype("C:/Windows/Fonts/segoeui.ttf", 16)
-    px = (spawn[0] + ORIGIN[0] - west) / scale / 2
-    py = (north - ORIGIN[1] + spawn[2]) / scale / 2
+    preview_scale = scale * size / preview.width
+    px = (spawn[0] + ORIGIN[0] - west) / preview_scale
+    py = (north - ORIGIN[1] + spawn[2]) / preview_scale
     draw.ellipse((px-6, py-6, px+6, py+6), fill="#ffca76")
     draw.rectangle((0, 0, 1024, 82), fill="#10232b")
     draw.text((22, 8), "HONG KONG 1:1 - FULL TERRITORY", fill="white", font=font)

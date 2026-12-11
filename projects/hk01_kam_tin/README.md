@@ -114,8 +114,8 @@ python scripts/validate_and_preview.py
 
 Read `ATTRIBUTION.md` and `reports/source_manifest.json`. The terrain metadata states a 5 m grid and ±5 m accuracy at 90% confidence, based on photography from 2014–2015. Recent roadworks, retaining walls, road camber, kerbs, bridge decks and tunnel interiors need additional modelling. A 1:1 scale model is not automatically a survey-accurate reconstruction.
 
-The full-map package now renders its territory minimap and outline at 8,192 ×
-8,192 pixels so road lines remain readable when the in-game map is zoomed.
+The full-map package renders the in-game minimap at 8,192 × 8,192 pixels
+for zoomed driving views. The track selection outline is 2,048 × 2,048 pixels.
 Long LandsD surface builds keep durable per-cluster snapshots under the
 checkpoint folder shown by the build command. The build saves again after each
 survey tile passes verification, so progress is preserved at each completed
