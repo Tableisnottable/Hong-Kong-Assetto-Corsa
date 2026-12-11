@@ -372,8 +372,10 @@ def build_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir=None
     all_roads = geo.union_all(road_shapes).intersection(search)
     coverage = road_transition_coverage(source_coverage, all_roads, terrain)
     for attempt in range(20):
-        roads = all_roads.intersection(coverage.buffer(40.))
-        lines = [item for item in road_lines if item[1].intersects(coverage.buffer(40.))]
+        profile_area = coverage.buffer(40.)
+        roads = all_roads.intersection(profile_area)
+        geo.prepare(profile_area)
+        lines = [item for item in road_lines if profile_area.intersects(item[1])]
         try:
             profile = RoadHeightfield(lines, terrain, coverage, roads)
             break
@@ -390,8 +392,6 @@ def build_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir=None
     global_mask = geo.transform(coverage, lambda xy: (xy - ORIGIN) * [1, -1])
     source_mask = geo.transform(source_coverage, lambda xy: (xy - ORIGIN) * [1, -1])
     global_roads = geo.transform(roads, lambda xy: (xy - ORIGIN) * [1, -1])
-    global_ground_cut_roads = geo.transform(all_roads.intersection(coverage.buffer(40.)),
-                                            lambda xy: (xy - ORIGIN) * [1, -1])
     asphalt = output / f"{cluster_name}_hk_asphalt.dds"
     asphalt.write_bytes(surface_texture_updates()["hk_asphalt.dds"])
     road_triangles = []
@@ -430,7 +430,7 @@ def build_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir=None
             flat = native.reshape(-1, 8)
             flat[edge & np.isfinite(heights), 1] = heights[edge & np.isfinite(heights)]
             paved = clip_attributes(clip_attributes(profile.triangles, mask, inside=True), global_roads, inside=True)
-            ground = clip_attributes(native, global_ground_cut_roads, inside=False)
+            ground = clip_attributes(native, global_roads, inside=False)
             ground_xy = ground[:, :, [0, 2]].reshape(-1, 2) * [1, -1] + ORIGIN
             kerb_edge = geo.distance(geo.points(ground_xy), all_roads) < .005
             ground.reshape(-1, 8)[kerb_edge, 1] = profile.height(ground_xy[kerb_edge])
@@ -478,8 +478,7 @@ def build_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir=None
         local = (xy - ORIGIN) * [1, -1]
         xyz = np.column_stack((local[:, 0], z, local[:, 1]))
         attributes = np.column_stack((xyz, np.zeros_like(xyz), local / 15.)).reshape(-1, 3, 8)
-        ground = clip_attributes(clip_attributes(attributes, extension, inside=True),
-                                 global_ground_cut_roads, inside=False)
+        ground = clip_attributes(clip_attributes(attributes, extension, inside=True), global_roads, inside=False)
         points = ground[:, :, [0, 2]].reshape(-1, 2)
         xy = points * [1, -1] + ORIGIN
         kerb = geo.distance(geo.points(xy), all_roads) < .005
