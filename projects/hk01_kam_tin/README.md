@@ -117,9 +117,9 @@ Read `ATTRIBUTION.md` and `reports/source_manifest.json`. The terrain metadata s
 The full-map package now renders its territory minimap and outline at 8,192 ×
 8,192 pixels so road lines remain readable when the in-game map is zoomed.
 Long LandsD surface builds keep durable per-cluster snapshots under the
-checkpoint folder shown by the build command. A completed survey tile is saved
-as soon as it verifies, with the folder retained for recovery at least every
-30 minutes during an active build.
+checkpoint folder shown by the build command. The build saves again after each
+survey tile passes verification, so progress is preserved at each completed
+tile boundary.
 
 The road and terrain snapshots are retained for reproducibility. Their timestamps are separate: the OSM extract timestamp is in `reports/data_inventory.json`; the separately fetched boundary may be newer. Source-file modification dates must not be interpreted as new terrain survey dates.
 

@@ -1,6 +1,7 @@
 """Build photographed LandsD ground and joined road collision in the full-map frame."""
 import argparse
 from dataclasses import replace
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import shutil
@@ -346,7 +347,7 @@ def save_cluster_checkpoint(output, checkpoint_dir, *, cluster_name, sheet, tile
         "completed_tiles": tile_index,
         "tile_count": tile_count,
         "source_folder": str(output),
-        "saved_at_utc": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+        "saved_at_utc": datetime.now(timezone.utc).isoformat(),
     })
 
 
