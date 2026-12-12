@@ -30,6 +30,7 @@ ORIGIN = np.array([828000., 822000.])
 FINISH_LIBRARY = ROOT / "source/finish_library"
 CONTROL_PREFIXES = ("AC_PIT_", "AC_START_", "AC_HOTLAP_START_", "AC_TIME_")
 VERSION = "0.3.1-single-map"
+MINIMAP_SIZE = 16384
 
 
 def verify_manifest(folder):
@@ -229,7 +230,7 @@ def draw_map(rows, output, spawn):
     west, south = bounds[:, :2].min(axis=0)
     east, north = bounds[:, 2:].max(axis=0)
     # Keep territory-wide road detail legible as the in-game map zooms in.
-    size = 8192
+    size = MINIMAP_SIZE
     scale = max(east - west, north - south) / size
     image = Image.new("RGBA", (size, size))
     draw = ImageDraw.Draw(image)
