@@ -28,11 +28,14 @@ Roadside trees and other LandsD scenery are built for that detailed road area.
    in Kowloon.
 
 The 55 regional road and ground models use photographed, mipmapped asphalt
-and terrain textures at their source physical scales. The Argyle Street
-approaches and roads beneath the flyover have a LandsD survey-backed refit.
-Flyover integration, tunnels, some road connections, detailed roadside
-scenery outside the Kowloon area and verified driving-test routes still need
-authoring. The detailed Kowloon
+and terrain textures at their source physical scales. The December 26
+development installation adds the parapet-aligned Argyle Street Flyover twin
+decks (`argyle_flyover_road_candidate.kn5`), matching terrain-clearance
+Kowloon surfaces, upward-overlap-cleared Kowloon scenery, box-projected
+window façades on fallback buildings and the 16,384 × 16,384 minimap
+(3.66 m/px). Remaining flyovers, tunnels, some road connections, detailed
+roadside scenery outside the Kowloon area and verified driving-test routes
+still need authoring. The detailed Kowloon
 lane-support and boundary-height checks pass for all four sheets and their
 transition area. An earlier combined build reached the physics engine and
 received session information. Actual driving, in-game visual comparison and

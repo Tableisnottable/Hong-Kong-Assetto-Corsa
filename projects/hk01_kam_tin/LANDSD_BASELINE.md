@@ -125,18 +125,23 @@ below 0.5 mm for float32 polygon cuts. No road triangles exceed 25 degrees.
 The interior maximum is approximately 18.21 degrees. These checks cover the
 converted Kowloon area and its transition extensions.
 
-The 71-model combined package contains 25,025,685 triangles and about
-7.09 GB of KN5 data. It includes 4,229 textured LandsD buildings, 85 of whose
-near-start atlases use up to 2,048 pixels. All 86 installed manifest entries
-passed hash checks.
-The background launch reached the physics engine and received session
-information, with an initialization time of 20.8 seconds on CSP 0.2.11.
-All 24,831 lane probes in the four-sheet detailed road area and all 844
-outer-boundary probes pass. Detailed road collision outside this area remains
-to be converted and checked.
-The installation and launch checks are retained
-in the [verification report](reports/landsd_baseline_verification.json).
-On-screen visual review, driving and frame-rate measurements remain pending.
+The December 26 installed 72-model combined package contains 25,221,023
+triangles and about 7.31 GB of KN5 data, and all 88 installed manifest entries
+passed hash checks. It includes 8,987 official LandsD
+buildings across ten local regions (4,591 textured, replacing 4,564 OSM
+footprints), with 85 near-start atlases using up to 2,048 pixels, plus tiled
+256 × 256 window façade textures with box-projected vertical wall UVs on
+fallback and native-grey buildings. It also installs the parapet-aligned
+Argyle Street Flyover twin-deck model (`argyle_flyover_road_candidate.kn5`,
+4,500 triangles), the matching terrain-clearance Kowloon surfaces, the
+upward-overlap-cleared Kowloon scenery (`0` wheel-corridor intersections), and
+the 16,384 × 16,384 territory minimap (3.66 m/px). The December 10
+four-sheet surface checks (24,831 lane probes and 844 outer-boundary probes)
+and background launch (20.8 s initialization on CSP 0.2.11) are retained in the
+[verification report](reports/landsd_baseline_verification.json). Detailed
+road collision outside the Kowloon area, on-screen visual review, driving,
+performance benchmarking for the December 26 installation and the expanded
+23-tile LandsD surface build remain pending.
 
 Select **Hong Kong 1:1 - Full Territory** in solo Practice with one car and
 a pit start. Test starting, steering, braking, junction turns, the source-sheet
