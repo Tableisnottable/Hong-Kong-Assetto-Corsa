@@ -252,7 +252,17 @@ def as_mesh(name, triangles, origin, material, *, facing_up=True):
     keep = length > 2e-7
     xyz = xyz[keep].reshape(-1, 3)
     normal = np.repeat(normals[keep] / length[keep, None], 3, axis=0)
-    uv = xyz[:, [0, 2]] / (6 if material == "ASPHALT" else 15)
+    if material in {"BUILDINGS", "GOV_BUILDINGS"}:
+        # Box-project wall UVs so tiled window façades span storeys vertically (24 m ≈ 8 floors),
+        # while mapping flat roofs onto the concrete slab band rather than windows.
+        tile_m = 24.
+        is_roof = np.abs(normal[:, 1]) >= .6
+        use_z = np.abs(normal[:, 0]) >= np.abs(normal[:, 2])
+        u = np.where(is_roof, xyz[:, 0], np.where(use_z, xyz[:, 2], xyz[:, 0])) / tile_m
+        v = np.where(is_roof, .016, -xyz[:, 1] / tile_m)
+        uv = np.column_stack((u, v))
+    else:
+        uv = xyz[:, [0, 2]] / (6 if material == "ASPHALT" else 15)
     attributes = np.column_stack((xyz, normal, uv)).astype("<f4")
     faces = np.arange(len(xyz), dtype=np.int32).reshape(-1, 3)
     return name, attributes, faces, material, material == "BUILDINGS", True, 8000.

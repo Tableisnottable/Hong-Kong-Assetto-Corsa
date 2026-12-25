@@ -104,6 +104,62 @@ class Elevations:
         return np.asarray(heights)
 
 
+PARAPET_MARGIN_M = .08
+MEDIAN_HALF_GAP_M = .05
+
+
+def parapet_segments(path):
+    """Extract vertical inner parapet wall segments from the LandsD bridge model."""
+    segments = []
+    for primitive in model_primitives(path):
+        image = primitive.get("image")
+        if image is None or image.name != "I361262015407063A0_004.png":
+            continue
+        triangles = (primitive["vertices"] + SOURCE_ORIGIN)[primitive["faces"]]
+        normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+        lengths = np.linalg.norm(normals, axis=1)
+        vertical = (lengths > 1e-6) & (np.abs(normals[:, 2]) < .2 * lengths)
+        for triangle in triangles[vertical]:
+            xy = triangle[:, :2]
+            lengths_2d = [np.linalg.norm(xy[(i + 1) % 3] - xy[i]) for i in range(3)]
+            longest = int(np.argmax(lengths_2d))
+            if lengths_2d[longest] > .05:
+                segments.append(LineString([xy[longest], xy[(longest + 1) % 3]]))
+    if not segments:
+        raise ValueError("Bridge source provides no parapet wall segments")
+    return segments, geo.STRtree(segments)
+
+
+def parapet_bounds(stations, centres, lateral, parapets):
+    """Return left/right inner parapet offsets along stations where both walls exist."""
+    segments, tree = parapets
+    left_wall = np.full(len(stations), np.nan)
+    right_wall = np.full(len(stations), np.nan)
+    for i, (centre, side) in enumerate(zip(centres, lateral)):
+        ray = LineString([centre - 15. * side, centre + 15. * side])
+        hits = []
+        for seg_id in tree.query(ray, predicate="intersects"):
+            inter = segments[seg_id].intersection(ray)
+            for point in geo.get_coordinates(inter):
+                hits.append(float(np.dot(point - centre, side)))
+        if not hits:
+            continue
+        hits.sort()
+        clusters = []
+        for value in hits:
+            if not clusters or value - clusters[-1][-1] > .3:
+                clusters.append([value])
+            else:
+                clusters[-1].append(value)
+        walls = [sum(cluster) / len(cluster) for cluster in clusters]
+        if len(walls) == 2 and 9.5 <= walls[1] - walls[0] <= 12.:
+            right_wall[i], left_wall[i] = walls[0], walls[1]
+    valid = np.isfinite(left_wall)
+    if valid.sum() < 2:
+        raise ValueError("Parapet alignment found insufficient dual-wall cross sections")
+    return right_wall, left_wall
+
+
 def infrastructure_tops(path):
     tops = []
     for primitive in model_primitives(path):
@@ -153,7 +209,7 @@ def survey_offsets(stations, centres, lateral, margin):
     return np.interp(stations, stations[rows], offsets), len(rows)
 
 
-def cross_sections(line, opposite, width, approaches, source, ground, margin=None):
+def cross_sections(line, opposite, width, approaches, source, ground, margin=None, parapets=None):
     nodes = np.asarray(line.coords)
     chainages = np.r_[0., np.cumsum(np.linalg.norm(np.diff(nodes, axis=0), axis=1))]
     stations = np.unique(np.r_[chainages, np.linspace(0., line.length, int(np.ceil(line.length)) + 1)])
@@ -164,10 +220,6 @@ def cross_sections(line, opposite, width, approaches, source, ground, margin=Non
     behind = geo.get_coordinates(geo.line_interpolate_point(line, np.maximum(0., stations - .25)))
     tangent = ahead - behind
     lateral = tangent[:, [1, 0]] * [-1., 1.] / np.linalg.norm(tangent, axis=1)[:, None]
-    native = source.highest(centres)
-    measured = np.isfinite(native)
-    if measured.sum() < 2:
-        raise ValueError("Bridge source provides insufficient pavement elevations")
     # Use the continuation's direction and width to reproduce its cap.
     caps, cap_levels = [], []
     for endpoint, sign, (_, outward, approach_width) in zip(centres[[0, -1]], (-1., 1.), approaches):
@@ -179,6 +231,46 @@ def cross_sections(line, opposite, width, approaches, source, ground, margin=Non
     cap_levels = np.asarray(cap_levels)
     if not np.isfinite(cap_levels).all():
         raise ValueError("An approach lacks full-width support on the existing road")
+    nearest = geo.get_coordinates(geo.shortest_line(geo.points(centres), opposite)).reshape(-1, 2, 2)[:, 1]
+    lateral_spacing = np.sum((nearest - centres) * lateral, axis=1)
+    # Limit the inside edge to the midpoint between the mapped centrelines.
+    inside = np.minimum(width / 2., np.abs(lateral_spacing) / 2. - .1)
+    if inside.min() < 1.5:
+        raise ValueError("Carriageway separation needs an authored junction")
+    left = np.where(lateral_spacing < 0, -inside, -width / 2.)
+    right = np.where(lateral_spacing > 0, inside, width / 2.)
+    survey_count = 0
+    if parapets is not None:
+        wall_right, wall_left = parapet_bounds(stations, centres, lateral, parapets)
+        valid = np.isfinite(wall_left)
+        # In Hong Kong left-hand traffic each carriageway sits on the +lateral
+        # (left) half between the surveyed inner parapet faces.
+        mid = (wall_right[valid] + wall_left[valid]) / 2.
+        inner_edge = mid + MEDIAN_HALF_GAP_M
+        outer_edge = wall_left[valid] - PARAPET_MARGIN_M
+        first_valid, last_valid = stations[valid][0], stations[valid][-1]
+        survey_count = int(valid.sum())
+        left_bound = np.interp(stations, stations[valid], inner_edge)
+        right_bound = np.interp(stations, stations[valid], outer_edge)
+        # Hold the surveyed deck corridor across the parapet span and blend smoothly
+        # only where the parapet ends toward each at-grade approach cap.
+        blend = np.ones(len(stations))
+        for start_gap, dist in ((first_valid, first_valid - stations), (line.length - last_valid, stations - last_valid)):
+            if start_gap > 1.:
+                outside = dist > 0.
+                t = np.clip(1. - dist[outside] / start_gap, 0., 1.)
+                blend[outside] = t * t * (3. - 2. * t)
+        left = left + (left_bound - left) * blend
+        right = right + (right_bound - right) * blend
+    elif margin is not None:
+        outer, survey_count = survey_offsets(stations, centres, lateral, margin)
+        right = np.minimum(right, outer)
+    offsets = np.column_stack((left, (left + right) / 2., right))
+    sample_xy = centres + lateral * offsets[:, 1:2]
+    native = source.highest(sample_xy)
+    measured = np.isfinite(native)
+    if measured.sum() < 2:
+        raise ValueError("Bridge source provides insufficient pavement elevations")
     # Give the end transitions room to meet the current ground elevations.
     native[(stations < 16.) | (stations > line.length - 16.)] = np.nan
     native[[0, -1]] = cap_levels[:, 1]
@@ -191,19 +283,6 @@ def cross_sections(line, opposite, width, approaches, source, ground, margin=Non
     if grade.max() > .18:
         raise ValueError(f"Bridge profile exceeds 18% grade at {stations[grade.argmax()]:.1f} m: "
                          f"{grade.max():.1%}")
-    nearest = geo.get_coordinates(geo.shortest_line(geo.points(centres), opposite)).reshape(-1, 2, 2)[:, 1]
-    lateral_spacing = np.sum((nearest - centres) * lateral, axis=1)
-    # Limit the inside edge to the midpoint between the mapped centrelines.
-    inside = np.minimum(width / 2., np.abs(lateral_spacing) / 2. - .1)
-    if inside.min() < 1.5:
-        raise ValueError("Carriageway separation needs an authored junction")
-    left = np.where(lateral_spacing < 0, -inside, -width / 2.)
-    right = np.where(lateral_spacing > 0, inside, width / 2.)
-    survey_count = 0
-    if margin is not None:
-        outer, survey_count = survey_offsets(stations, centres, lateral, margin)
-        right = np.minimum(right, outer)
-    offsets = np.column_stack((left, (left + right) / 2., right))
     sections = centres[:, None, :] + lateral[:, None, :] * offsets[:, :, None]
     deck_y = np.broadcast_to(heights[:, None], sections.shape[:2]).copy()
     for cap, edge_y, row_index, inward_m in zip(caps, cap_levels, (0, -1), (stations, line.length - stations)):
@@ -245,13 +324,15 @@ def build(output, spot_path, ground_folder, transport_lines=TRANSPORT_LINES):
     roads_path = MASTER / "regions/HK_E834_N816/roads_grid.json"
     ways = list(load_carriageways(roads_path))
     reference = infrastructure_tops(source_path)
+    parapets = parapet_segments(source_path)
     approach_roads, terrain = ground_elevations(ground_folder)
     spots = json.loads(spot_path.read_text(encoding="utf-8"))["features"]
     east_margin = east_outer_margin(transport_lines)
     meshes, reports, footprints, probe_data = [], [], [], {}
     for (name, line, width, approaches), (_, opposite, _, _) in zip(ways, reversed(ways)):
         stations, sections, deck_y, measured, gap, grade, margin_probes = cross_sections(
-            line, opposite, width, approaches, reference, approach_roads, east_margin if name == "EASTBOUND" else None)
+            line, opposite, width, approaches, reference, approach_roads,
+            east_margin if name == "EASTBOUND" else None, parapets=parapets)
         mesh = road_mesh(name, sections, deck_y, stations)
         meshes.append(mesh)
         deck_triangles = mesh[1][mesh[2], :3]

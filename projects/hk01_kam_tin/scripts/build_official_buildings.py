@@ -432,12 +432,15 @@ def main():
     parser.add_argument("--source-root", type=Path, default=ROOT / "release_full_hk/content/tracks")
     parser.add_argument("--textured-root", action="append", type=Path,
                         help="Extracted Individualised tiles, with SHEET/BUILDING/model/model.gltf folders.")
+    parser.add_argument("--texture-cache", type=Path,
+                        help="Existing verified official-building folder supplying cached facade DDS files.")
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
     regions = regional_inputs(args.source_root.resolve())
     folders = [folder.resolve() for folder in (args.model_root or DEFAULT_SOURCES)]
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    texture_cache = args.output if args.output.is_dir() else None
+    cache_candidate = args.texture_cache if args.texture_cache is not None else args.output
+    texture_cache = cache_candidate.resolve() if cache_candidate.is_dir() else None
     if texture_cache:
         verify_manifest(texture_cache)
     with TemporaryDirectory(dir=args.output.parent, prefix=".official_buildings_") as temporary:

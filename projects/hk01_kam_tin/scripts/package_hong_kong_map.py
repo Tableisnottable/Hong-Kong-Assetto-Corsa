@@ -337,10 +337,34 @@ def scenery_road_reference(surface_folder):
             "clearance_terrain_sha256": digest(ROOT / "gis/hong_kong_master/hk_terrain_5m.npz")}
 
 
-def build(rows, output, official_folder=None, photographed_surfaces=False, surface_folder=None, scenery_folder=None):
+def flyover_inputs(folder, surface_folder):
+    if folder is None:
+        return None
+    verify_manifest(folder)
+    review = json.loads((folder / "review.json").read_text(encoding="utf-8"))
+    if review["origin_epsg2326"] != ORIGIN.tolist():
+        raise ValueError("Argyle flyover candidate uses a different map origin")
+    model_path = folder / review["model"]
+    if model_path.parent.resolve() != folder.resolve() or digest(model_path) != review["sha256"]:
+        raise ValueError("Invalid Argyle flyover model path/hash")
+    checks = scan(model_path, require_spawns=False)
+    if not checks["passed"] or not checks["physical_mesh_hashes"]:
+        raise ValueError(f"Invalid Argyle flyover collision: {checks['errors']}")
+    if surface_folder is None or not (surface_folder / "argyle_deck_clearance.json").is_file():
+        raise ValueError("Argyle flyover packaging requires terrain-clearance surfaces")
+    clearance = json.loads((surface_folder / "argyle_deck_clearance.json").read_text(encoding="utf-8"))
+    if clearance.get("deck_manifest_sha256") != digest(folder / "hk_full_manifest.json"):
+        raise ValueError("Rebuild terrain-clearance surfaces for the selected Argyle flyover candidate")
+    return review | {"triangles": checks["triangles"], "mesh_nodes": checks["mesh_nodes"],
+                     "bytes": checks["file_bytes"]}
+
+
+def build(rows, output, official_folder=None, photographed_surfaces=False, surface_folder=None,
+          scenery_folder=None, flyover_folder=None):
     official = official_inputs(official_folder, rows)
     replacements = {row["region"]: row for row in official["models"]} if official else {}
     detailed = detailed_surface_inputs(surface_folder, rows)
+    flyover = flyover_inputs(flyover_folder, surface_folder)
     scenery = None
     if scenery_folder:
         verify_manifest(scenery_folder)
@@ -379,6 +403,13 @@ def build(rows, output, official_folder=None, photographed_surfaces=False, surfa
             results.append({key: value for key, value in row.items() if key != "source_hashes"})
         save(output / "landsd_surfaces_report.json", {key: value for key, value in detailed.items()
                                                       if key not in {"mask", "road_triangles"}})
+    if flyover:
+        shutil.copy2(flyover_folder / flyover["model"], output / flyover["model"])
+        results.append({"model": flyover["model"], "sha256": flyover["sha256"],
+                        "triangles": flyover["triangles"], "mesh_nodes": flyover["mesh_nodes"],
+                        "bytes": flyover["bytes"], "role": "argyle_street_flyover_deck"})
+        save(output / "argyle_flyover_report.json", {key: value for key, value in flyover.items()
+                                                      if key not in {"triangles", "mesh_nodes", "bytes"}})
     if scenery:
         shutil.copy2(scenery_folder / scenery["model"], output / scenery["model"])
         results.append({"model": scenery["model"], "sha256": scenery["kn5_sha256"],
@@ -398,6 +429,8 @@ def build(rows, output, official_folder=None, photographed_surfaces=False, surfa
         version += "-official-buildings"
     if detailed:
         version += "-landsd-surfaces"
+    if flyover:
+        version += "-argyle-flyover"
     if scenery:
         version += "-scenery"
     save(output / "ui/ui_track.json", {
@@ -411,6 +444,7 @@ def build(rows, output, official_folder=None, photographed_surfaces=False, surfa
         (f"Includes {official['official_buildings']} native LandsD building models in selected areas, "
          f"{official.get('textured_buildings', 0)} with source façades. " if official else "") +
         ("Photographed LandsD terrain and terrain-fitted road collision in the Kowloon source tiles. " if detailed else "") +
+        ("Includes surveyed Argyle Street Flyover twin decks. " if flyover else "") +
         ("Native textured vegetation, infrastructure and roadside scenery in the Kowloon tiles. " if scenery else "") +
         "Bridge decks, tunnels, detailed scenery and complete route connectivity require further authoring.",
     })
@@ -441,6 +475,10 @@ def build(rows, output, official_folder=None, photographed_surfaces=False, surfa
         report["landsd_surfaces"] = {"sheets": [row["sheet"] for row in detailed["models"]],
                                     "road_triangles": len(detailed["road_triangles"]),
                                     "transition_width_m": detailed["transition_width_m"]}
+    if flyover:
+        report["argyle_flyover"] = {"model": flyover["model"], "sha256": flyover["sha256"],
+                                    "triangles": flyover["triangles"], "mesh_nodes": flyover["mesh_nodes"],
+                                    "carriageways": len(flyover["carriageways"])}
     if scenery:
         report["landsd_scenery"] = {"triangles": scenery["triangles"], "mesh_nodes": scenery["mesh_nodes"],
                                     "texture_gpu_payload_bytes": scenery["texture_gpu_payload_bytes"]}
@@ -499,6 +537,8 @@ def main():
                         help="Prepared photographed terrain and road collision from build_landsd_surfaces.py")
     parser.add_argument("--landsd-scenery", type=Path,
                         help="Prepared textured vegetation and roadside scenery from prepare_landsd_scenery.py")
+    parser.add_argument("--argyle-flyover", type=Path,
+                        help="Prepared Argyle Street Flyover road candidate from build_argyle_flyover.py")
     args = parser.parse_args()
     if args.install_root:
         if not (args.install_root / "acs.exe").is_file() or not (args.install_root / "content/tracks").is_dir():
@@ -514,7 +554,7 @@ def main():
     with TemporaryDirectory(dir=args.output.parent, prefix=".hong_kong_") as temporary:
         staged = Path(temporary) / TRACK
         summary = build(rows, staged, args.official_buildings, args.photographed_surfaces,
-                        args.landsd_surfaces, args.landsd_scenery)
+                        args.landsd_surfaces, args.landsd_scenery, args.argyle_flyover)
         publish(staged, args.output)
     if args.install_root:
         publish(args.output, args.install_root / "content/tracks" / TRACK)

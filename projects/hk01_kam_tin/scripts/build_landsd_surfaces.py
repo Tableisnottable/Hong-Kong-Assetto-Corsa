@@ -332,23 +332,91 @@ def connected_tile_clusters(tiles, tolerance=.05):
     return clusters
 
 
-def save_cluster_checkpoint(output, checkpoint_dir, *, cluster_name, sheet, tile_index, tile_count):
-    """Keep a durable copy after each completed survey tile."""
+def save_cluster_checkpoint(output, checkpoint_dir, *, cluster_name, sheet, tile_index, tile_count,
+                            summary=None):
+    """Keep a durable copy after each completed survey tile and finished cluster."""
     if checkpoint_dir is None:
         return
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     snapshot = checkpoint_dir / cluster_name
-    if snapshot.exists():
-        shutil.rmtree(snapshot)
-    shutil.copytree(output, snapshot)
-    save(checkpoint_dir / "checkpoint.json", {
+    staging = checkpoint_dir / f".{cluster_name}_staging"
+    if staging.exists():
+        shutil.rmtree(staging)
+    shutil.copytree(output, staging)
+    save(staging / "checkpoint.json", {
         "cluster": cluster_name,
+        "status": "cluster_complete" if summary is not None else "in_progress",
         "last_completed_sheet": sheet,
         "completed_tiles": tile_index,
         "tile_count": tile_count,
         "source_folder": str(output),
         "saved_at_utc": datetime.now(timezone.utc).isoformat(),
     })
+    if summary is not None:
+        save(staging / "summary.json", summary)
+        save(staging / "hk_full_manifest.json", {"track": cluster_name, "files": {
+            p.relative_to(staging).as_posix(): digest(p) for p in sorted(staging.rglob("*")) if p.is_file()}})
+    backup = checkpoint_dir / f".{cluster_name}_previous"
+    if backup.exists():
+        shutil.rmtree(backup)
+    if snapshot.exists():
+        snapshot.rename(backup)
+    try:
+        staging.rename(snapshot)
+    except Exception:
+        if backup.exists():
+            backup.rename(snapshot)
+        raise
+    if backup.exists():
+        shutil.rmtree(backup)
+
+
+def reuse_checkpoint_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir):
+    """Reuse a finished cluster snapshot when every input and output hash matches."""
+    if checkpoint_dir is None:
+        return None
+    snapshot = checkpoint_dir / cluster_name
+    summary_path = snapshot / "summary.json"
+    manifest_path = snapshot / "hk_full_manifest.json"
+    if not summary_path.is_file() or not manifest_path.is_file():
+        return None
+    try:
+        manifest = verify_manifest(snapshot)
+    except (ValueError, OSError, KeyError):
+        return None
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    if summary.get("road_profile") != "Smoothed 5 m LandsD DTM centreline profiles for at-grade roads only":
+        return None
+    surface_tiles = [model for model in summary["models"] if model["sheet"] != "transition_collar"]
+    if {model["sheet"] for model in surface_tiles} != {tile["sheet"] for tile in tiles}:
+        return None
+    source_tiles = {tile["sheet"]: tile for tile in tiles}
+    for model in surface_tiles:
+        tile = source_tiles[model["sheet"]]
+        if tile["archive_sha256"] != model["archive_sha256"]:
+            return None
+        for name, checksum in model["source_hashes"].items():
+            paths = list((ROOT / tile["folder"]).rglob(name))
+            if len(paths) != 1 or digest(paths[0]) != checksum:
+                return None
+    sources = {row["id"]: row for row in rows}
+    if any(region not in sources or digest(sources[region]["model"]) != checksum
+           for region, checksum in summary["affected_regions"].items()):
+        return None
+    for model in summary["models"]:
+        path = snapshot / model["model"]
+        if (not path.is_file() or digest(path) != model["sha256"]
+                or not scan(path, require_spawns=False)["passed"]):
+            return None
+    if not (snapshot / "road_collision.npz").is_file():
+        return None
+    output.mkdir()
+    for name in manifest["files"]:
+        path = snapshot / name
+        if path.suffix in {".kn5", ".dds", ".npz"}:
+            shutil.copy2(path, output / path.name)
+    print(f"Reused verified checkpoint {cluster_name} ({', '.join(tile['sheet'] for tile in tiles)})", flush=True)
+    return summary
 
 
 def build_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir=None):
@@ -396,7 +464,7 @@ def build_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir=None
     asphalt.write_bytes(surface_texture_updates()["hk_asphalt.dds"])
     road_triangles = []
     models = []
-    for tile in tiles:
+    for tile_index, tile in enumerate(tiles, start=1):
         folder = ROOT / tile["folder"]
         paths = sorted(folder.glob("TERRAIN*/*/*.gltf"))
         if len(paths) != 1:
@@ -458,7 +526,7 @@ def build_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir=None
                        "source_hashes": source_hashes})
         print(f"Verified detailed road/ground {tile['sheet']}: {checks['triangles']} triangles", flush=True)
         save_cluster_checkpoint(output, checkpoint_dir, cluster_name=cluster_name,
-                                sheet=tile["sheet"], tile_index=index + 1, tile_count=len(tiles))
+                                sheet=tile["sheet"], tile_index=tile_index, tile_count=len(tiles))
     extension = global_mask.difference(source_mask)
     if not extension.is_empty:
         paved = clip_attributes(clip_attributes(profile.triangles, extension, inside=True), global_roads, inside=True)
@@ -516,6 +584,9 @@ def build_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir=None
                                                         for kind, identities in unresolved_structures.items()},
                "transition_collar_limit_m": SOURCE_COLLAR_M,
                "runtime_test": "pending in-game driving"}
+    save_cluster_checkpoint(output, checkpoint_dir, cluster_name=cluster_name,
+                            sheet=tiles[-1]["sheet"], tile_index=len(tiles), tile_count=len(tiles),
+                            summary=summary)
     return summary
 
 
@@ -585,7 +656,9 @@ def build(source, rows, output, checkpoint_dir=None):
     for index, tiles in enumerate(clusters, start=1):
         name = f"cluster_{index:02d}"
         folder = temporary / name
-        summary = (reuse_verified_surface_cluster(source, rows, folder, tiles) if index == 1 else None)
+        summary = reuse_checkpoint_cluster(source, rows, folder, tiles, name, checkpoint_dir)
+        if summary is None and index == 1:
+            summary = reuse_verified_surface_cluster(source, rows, folder, tiles)
         if summary is None:
             summary = build_cluster(source, rows, folder, tiles, name, checkpoint_dir)
         summaries.append((folder, summary))

@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image
 from shapely.geometry import box, mapping
 
+from build_hong_kong_tracks import as_mesh
 from build_official_buildings import (IMPORT_ORIGIN, projected_building_footprint,
                                       select_replacements, source_buildings, textured_attributes)
 from authored_vegetation import canopy_peaks, tree_variant
@@ -253,6 +254,22 @@ class OfficialBuildingTests(unittest.TestCase):
             self.assertEqual(old["physical_mesh_hashes"], new["physical_mesh_hashes"])
             self.assertEqual(old["logical_nodes"], new["logical_nodes"])
             self.assertEqual(new["triangles"], 2)
+
+    def test_building_wall_uvs_run_vertically_and_roofs_stay_concrete(self):
+        # One vertical wall facing +Z (x in 0..10, height 0..24) and one flat roof at height 24.
+        wall_and_roof = np.array([
+            [[0., 0., 0.], [10., 0., 0.], [10., 0., 24.]],
+            [[0., 0., 0.], [10., 0., 0.], [0., 10., 0.]],
+        ])
+        for material in ("BUILDINGS", "GOV_BUILDINGS"):
+            _, attributes, _, _, _, _, _ = as_mesh(f"{material}_uv", wall_and_roof, np.zeros(2), material, facing_up=False)
+            wall_uv = attributes[:3, 6:8]
+            roof_uv = attributes[3:, 6:8]
+            # Wall bottom (y=0) and top (y=24) must span one full vertical facade tile.
+            self.assertAlmostEqual(float(wall_uv[0, 1] - wall_uv[2, 1]), 1., places=5)
+            self.assertAlmostEqual(float(wall_uv[1, 0] - wall_uv[0, 0]), 10. / 24., places=5)
+            # Horizontal roof vertices must stay on the concrete slab band instead of windows.
+            np.testing.assert_allclose(roof_uv[:, 1], .016, atol=1e-6)
 
 
 if __name__ == "__main__":

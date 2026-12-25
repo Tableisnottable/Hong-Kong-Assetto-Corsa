@@ -10,7 +10,9 @@ from shapely.geometry import box
 
 from build_landsd_surfaces import (RoadHeightfield, clip_attributes, clip_collision_triangles,
                                     connected_tile_clusters, crop_regional_surfaces,
-                                    road_transition_coverage, road_triangle_mesh, triangle_mesh)
+                                    reuse_checkpoint_cluster, road_transition_coverage,
+                                    road_triangle_mesh, save_cluster_checkpoint, triangle_mesh)
+from collect_build_data import digest
 from kn5_test_writer import export_arrays
 from package_hong_kong_map import Kn5, ORIGIN, transform_region
 from build_hong_kong_tracks import structure_kind, structure_lines, surfaces
@@ -188,6 +190,47 @@ class LandsDSurfaceTests(unittest.TestCase):
                 self.assertAlmostEqual(spawn["clearance_m"], .04, places=6)
                 self.assertAlmostEqual(check["logical_nodes"][name]["matrix"][13], -.96, places=6)
                 self.assertIsNotNone(support(spawn["position_m"], new_triangles))
+
+    def test_cluster_checkpoint_saves_and_reuses_matching_cluster(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            source.mkdir()
+            (source / "dummy.gltf").write_text("{}", encoding="utf-8")
+            region_model = root / "region.kn5"
+            region_model.write_bytes(b"region")
+            output = root / "built"
+            output.mkdir()
+            texture = output / "grey.png"
+            Image.new("RGB", (4, 4), (120, 120, 120)).save(texture)
+            kn5_path = output / "cluster_02_test.kn5"
+            export_arrays(kn5_path, [triangle_mesh("1ROAD_TEST", self.triangles(), "ASPHALT")],
+                          [("ASPHALT", "grey.png")], [("grey.png", texture)], [], root_name="TEST")
+            np.savez_compressed(output / "road_collision.npz", triangles=self.triangles()[:, :, :3])
+            tile = {"sheet": "TEST-1", "folder": str(source), "archive_sha256": "abc"}
+            summary = {
+                "road_profile": "Smoothed 5 m LandsD DTM centreline profiles for at-grade roads only",
+                "affected_regions": {"hk_full_test": digest(region_model)},
+                "models": [{"sheet": "TEST-1", "model": kn5_path.name, "sha256": digest(kn5_path),
+                            "archive_sha256": "abc", "source_hashes": {"dummy.gltf": digest(source / "dummy.gltf")}}],
+            }
+            checkpoints = root / "checkpoints"
+            save_cluster_checkpoint(output, checkpoints, cluster_name="cluster_02",
+                                    sheet="TEST-1", tile_index=1, tile_count=1, summary=summary)
+            # Corrupting region input must reject reuse.
+            region_model.write_bytes(b"changed")
+            reused = reuse_checkpoint_cluster(
+                source, [{"id": "hk_full_test", "model": region_model}],
+                root / "restored_bad", [tile], "cluster_02", checkpoints)
+            self.assertIsNone(reused)
+            # Matching input must restore cleanly.
+            region_model.write_bytes(b"region")
+            reused = reuse_checkpoint_cluster(
+                source, [{"id": "hk_full_test", "model": region_model}],
+                root / "restored", [tile], "cluster_02", checkpoints)
+            self.assertIsNotNone(reused)
+            self.assertTrue((root / "restored" / kn5_path.name).is_file())
+            self.assertTrue((root / "restored" / "road_collision.npz").is_file())
 
 
 if __name__ == "__main__":
