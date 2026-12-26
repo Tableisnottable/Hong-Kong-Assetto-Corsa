@@ -125,28 +125,35 @@ below 0.5 mm for float32 polygon cuts. No road triangles exceed 25 degrees.
 The interior maximum is approximately 18.21 degrees. These checks cover the
 converted Kowloon area and its transition extensions.
 
-The December 26 installed 99-model combined package contains 30,243,754
-triangles and about 8.39 GB of KN5 data, and all 115 installed manifest entries
+The December 26 installed **100-model** combined package contains 30,257,901
+triangles and about 8.39 GB of KN5 data, and all 116 installed manifest entries
 passed hash checks. It expands detailed LandsD surfaces
 to all 23 downloaded Hong Kong sheets across 9 connected clusters plus 8
-transition collars (31 surface models, 1,326,906 road collision triangles
+transition collars (31 surface models, 1,326,904 road collision triangles
 across 11 affected regional models). It retains 8,987 official LandsD buildings
 across ten local regions (4,591 textured, replacing 4,564 OSM footprints, 85
 near-start 2,048 px atlases) plus tiled 256 × 256 window façade textures with
 box-projected vertical wall UVs on fallback and native-grey buildings. It
-installs both parapet-aligned Kowloon twin-deck flyovers — Argyle Street
-Flyover (`argyle_flyover_road_candidate.kn5`, 4,500 triangles) and Princess
-Margaret Road Flyover (`pmr_flyover_road_candidate.kn5`, 10,524 triangles,
-6.13–6.87 m above lower roads and 6.84–7.19 m below Argyle) — over refitted
-native LandsD lower ground with an 8 cm deck-clearance gap, the 5-sheet Kowloon
-scenery model (`landsd_scenery_cluster_01.kn5`, 5,335,409 triangles, 1,134
-alpha-cut trees, 0 upward wheel-corridor overlaps), and the 16,384 × 16,384
-territory minimap (3.66 m/px). Earlier December 10 four-sheet probe results
-and launch timing (20.8 s on CSP 0.2.11) remain retained in the
+installs three parapet/guardrail-aligned Kowloon flyovers (8 decks total):
+Argyle Street Flyover (`argyle_flyover_road_candidate.kn5`, 4,500 triangles),
+Princess Margaret Road Flyover (`pmr_flyover_road_candidate.kn5`, 10,524
+triangles, 6.13–6.87 m above lower roads and 6.84–7.19 m below Argyle), and
+the four-deck Waterloo Road Flyover (`waterloo_flyover_road_candidate.kn5`,
+13,356 triangles, 7.93–8.08 m above Prince Edward Road West and 7.51–7.69 m
+above Boundary Street, 0.000 m² deck overlap) over refitted native LandsD
+lower ground (`103,117` vertices corrected across `11-NW-20A`/`11-NW-15C`,
+with 2 `< 2 cm` hairline clipping slivers dropped) and an 8 cm deck-clearance
+gap (38 faces lowered in `11-NW-15C`, 106 in `11-NW-20A`). It retains the
+5-sheet Kowloon scenery model (`landsd_scenery_cluster_01.kn5`, 5,335,762
+triangles, 1,134 alpha-cut trees, 606.10 m² of Waterloo baked-deck
+photogrammetry removed) and the 16,384 × 16,384 territory minimap (3.66 m/px).
+Earlier December 10 four-sheet probe results and launch timing (20.8 s on CSP
+0.2.11) remain retained in the
 [verification report](reports/landsd_baseline_verification.json). Roadside
 scenery outside Kowloon (`cluster_02`–`cluster_09`), remaining flyovers and
-tunnels, on-screen visual review, driving and RTX 4060 Laptop FPS benchmarking
-remain pending.
+tunnels, conditional-tag public road recovery (`4,605` learner-tagged ways /
+`463.78 km` flagged `review` in `prepare_geodata.py`), on-screen visual
+review, driving and RTX 4060 Laptop FPS benchmarking remain pending.
 
 Select **Hong Kong 1:1 - Full Territory** in solo Practice with one car and
 a pit start. Test starting, steering, braking, junction turns, the source-sheet

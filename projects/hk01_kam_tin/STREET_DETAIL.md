@@ -111,9 +111,40 @@ python projects/hk01_kam_tin/scripts/audit_argyle_scenery.py projects/hk01_kam_t
 
 The updated candidate KN5, clearance surfaces and cleared scenery are written
 locally under `projects/hk01_kam_tin/gis/argyle_flyover/parapet_aligned_*`.
-Pass `--argyle-flyover`, `--landsd-surfaces` and `--landsd-scenery` pointing
-at those three folders when packaging `hk_full_hong_kong`. The survey download
-can be omitted after the iB1000 extracts have been prepared.
+Pass `--flyover` (repeatable), `--landsd-surfaces` and `--landsd-scenery`
+pointing at those folders when packaging `hk_full_hong_kong`. The survey
+download can be omitted after the iB1000 extracts have been prepared.
+
+## Princess Margaret Road & Waterloo Road Flyovers
+
+Princess Margaret Road Flyover (`I363752000807063A0`, `11-NW-20A`,
+`build_pmr_flyover.py`) adds two 7-column curved decks aligned to
+`I363752000807063A0_005.jpg` (SB 416.77 m, NB 417.51 m, 10,524 triangles,
+max grade 6.68–8.07%, joins 2.4–7.2 mm, `0.000 m²` overlap). Refitting only
+the viaduct span (leaving the northern Waterloo ramp embankment intact) gives
+6.13–6.87 m lower-road separation and 6.84–7.19 m headroom under Argyle Street
+Flyover.
+
+Waterloo Road Flyover (`I364102062607063A0`, `11-NW-15C`,
+`build_waterloo_flyover.py`) adds four guardrail-aligned decks (13,356
+triangles, `0.000 m²` overlap):
+
+- `NORTHBOUND` (378.26 m, 4.67–7.09 m wide, max grade 14.55%, joins 11.3–11.7 mm)
+- `SOUTHBOUND` (374.85 m, 3.50–9.66 m wide, max grade 16.23%, joins 6.4–14.0 mm)
+- `RAMP_SB_ON` (OSM `99701939`, 166.52 m, 2.21–5.37 m wide, max grade 16.33%, join 10.3 mm)
+- `RAMP_SB_OFF` (OSM `98547386`, 154.61 m, 0.26–4.90 m wide, max grade 8.75%, join 8.0 mm)
+
+North end caps (`767525156`, `767525161`) sit 56 m outside `11-NW-15C` and are
+verified directly against regional `hk_full_e834_n816.kn5` `1ROAD` collision.
+Refitting the viaduct ground span (`--include-waterloo`, `103,117` total
+vertices across Argyle, PMR and Waterloo) clears the 7.2–7.8 m DTM bump so
+Prince Edward Road West has 7.93–8.08 m headroom and Boundary Street has
+7.51–7.69 m headroom (note: 2 `< 2 cm` hairline clipping slivers curved by
+the blend smoothstep were explicitly dropped from `1ROAD_LANDSD_11-NW-15C_0_006`).
+Clearing `I364102062607063A0_3_` and `_4_` upward faces from
+`landsd_scenery_cluster_01.kn5` removed `606.10 m²` of baked-deck
+photogrammetry; only a `1.64 m²` outer north kerb/sign patch
+(`I364102062607063A0_7_84_-10`) and sub-millimetre edge slivers remain.
 
 ## Rebuild the local review
 

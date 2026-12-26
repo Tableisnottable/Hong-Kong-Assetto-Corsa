@@ -36,6 +36,12 @@ FULL_AREAS = (
 PMR_AREAS = (
     (LineString([(836390., 820312.), (836402., 820278.), (836506., 820090.)]).buffer(22.), 28.),
 )
+# Refit the Waterloo Road viaduct span so Prince Edward Rd W, Boundary St and
+# at-grade Waterloo Rd return to native ground (~11 m) while keeping the south
+# ramp embankment (N <= 820695) and tile edge (N >= 820960) unchanged.
+WATERLOO_AREAS = (
+    (LineString([(836424., 820735.), (836428., 820835.), (836432., 820915.)]).buffer(16.), 20.),
+)
 
 
 def static_faces(node):
@@ -98,19 +104,34 @@ def refit_node(node, native, profile, roads, areas):
     bounds = np.frombuffer(node.payload, "<f4", count=4, offset=len(node.payload) - 17)
     bounds[:3] = (vertices[:, :3].min(axis=0) + vertices[:, :3].max(axis=0)) / 2.
     bounds[3] = np.linalg.norm(vertices[:, :3] - bounds[:3], axis=1).max()
-    if node.name.startswith("1ROAD"):
-        changed_normals = face_normals[touched]
-        slopes = np.degrees(np.arctan2(np.linalg.norm(changed_normals[:, [0, 2]], axis=1),
-                                      changed_normals[:, 1]))
-        if (slopes > 25.).any():
-            worst = triangles[touched][slopes.argmax()]
-            location = worst[:, [0, 2]].mean(axis=0) * [1, -1] + ORIGIN
-            raise ValueError(f"Refitted road grade exceeds 25 degrees in {node.name}: "
-                             f"{slopes.max():.2f} at {location.round(2).tolist()} "
-                             f"(face area {np.linalg.norm(changed_normals[slopes.argmax()]) / 2.:.5f} m²)")
-    # Remove any microscopic slivers that collapsed to zero area after elevation refitting.
     areas = np.linalg.norm(face_normals, axis=1)
     keep = areas >= 2e-8
+    if node.name.startswith("1ROAD"):
+        changed_idx = np.flatnonzero(touched & keep)
+        changed_tris = triangles[changed_idx]
+        changed_normals = face_normals[changed_idx]
+        slopes = np.degrees(np.arctan2(np.linalg.norm(changed_normals[:, [0, 2]], axis=1),
+                                      changed_normals[:, 1]))
+        steep = slopes > 25.
+        if steep.any():
+            steep_idx = changed_idx[steep]
+            steep_tris = changed_tris[steep]
+            edges_xz = np.linalg.norm(
+                np.roll(steep_tris[:, :, [0, 2]], -1, axis=1) - steep_tris[:, :, [0, 2]], axis=2)
+            altitudes = areas[steep_idx] / np.maximum(edges_xz.max(axis=1), 1e-12)
+            hairline = altitudes < .02
+            if not hairline.all():
+                worst_local = np.flatnonzero(~hairline)[slopes[steep][~hairline].argmax()]
+                worst = steep_tris[worst_local]
+                location = worst[:, [0, 2]].mean(axis=0) * [1, -1] + ORIGIN
+                raise ValueError(f"Refitted road grade exceeds 25 degrees in {node.name}: "
+                                 f"{slopes[steep][~hairline].max():.2f} at {location.round(2).tolist()} "
+                                 f"(face area {areas[steep_idx[worst_local]] / 2.:.5f} m², "
+                                 f"width {altitudes[worst_local]:.4f} m)")
+            keep[steep_idx] = False
+            print(f"Dropped {int(hairline.sum())} steep hairline clipping sliver(s) "
+                  f"(<2 cm wide) from {node.name}", flush=True)
+    # Remove microscopic slivers that collapsed or turned vertical after elevation refitting.
     if not keep.all():
         kept_indices = faces[keep]
         count_offset = node.vertex_offset + node.vertex_count * node.vertex_stride
@@ -146,18 +167,20 @@ def review_ground(before, after):
     return reports
 
 
-def build(source, output, *, full_approaches=False, include_pmr=False):
+def build(source, output, *, full_approaches=False, include_pmr=False, include_waterloo=False):
     manifest = verify_manifest(source)
     prepared = json.loads((source / "prepared.json").read_text(encoding="utf-8"))
     if prepared["origin_epsg2326"] != ORIGIN.tolist():
         raise ValueError("Detailed surfaces use a different map origin")
     tile_index = json.loads((TILE.parents[1] / "prepared_sources.json").read_text(encoding="utf-8"))["tiles"]
-    sheets = (SHEET, "11-NW-15C") if (full_approaches or include_pmr) else (SHEET,)
+    sheets = (SHEET, "11-NW-15C") if (full_approaches or include_pmr or include_waterloo) else (SHEET,)
     by_sheet = {row["sheet"]: row for row in tile_index}
     source_paths = [next((ROOT / by_sheet[name]["folder"]).glob("TERRAIN*/*/*.gltf")) for name in sheets]
     areas = FULL_AREAS if full_approaches else ((CORE, BLEND_M),)
     if include_pmr:
         areas = areas + PMR_AREAS
+    if include_waterloo:
+        areas = areas + WATERLOO_AREAS
     footprint = geo.union_all([core.buffer(blend) for core, blend in areas])
     extent = geo.union_all([Polygon(by_sheet[name]["bounds_epsg2326"]) for name in sheets], grid_size=.002)
     if not extent.contains(footprint):
@@ -173,7 +196,9 @@ def build(source, output, *, full_approaches=False, include_pmr=False):
     changed = 0
     base_hashes = {}
     for model_row in prepared["models"]:
-        if model_row["sheet"] not in sheets and not ((full_approaches or include_pmr) and model_row["sheet"] == "transition_collar"):
+        if (model_row["sheet"] not in sheets
+                and not ((full_approaches or include_pmr or include_waterloo)
+                         and model_row["sheet"] == "transition_collar")):
             continue
         model_path = output / model_row["model"]
         model = Kn5(model_path)
@@ -213,6 +238,8 @@ def main():
                         help="Extend the refit through the crossings and eastern approach")
     parser.add_argument("--include-pmr", action="store_true",
                         help="Also refit ground and lower roads beneath Princess Margaret Road Flyover")
+    parser.add_argument("--include-waterloo", action="store_true",
+                        help="Also refit ground and lower roads beneath Waterloo Road Flyover")
     args = parser.parse_args()
     args.output = args.output or (FULL_OUTPUT if args.full_approaches else OUTPUT)
     if args.source.resolve() == args.output.resolve():
@@ -220,7 +247,8 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".argyle_ground_") as temporary:
         staged = Path(temporary)
-        result = build(args.source, staged, full_approaches=args.full_approaches, include_pmr=args.include_pmr)
+        result = build(args.source, staged, full_approaches=args.full_approaches,
+                       include_pmr=args.include_pmr, include_waterloo=args.include_waterloo)
         publish(staged, args.output)
     print(json.dumps(result, indent=2))
 

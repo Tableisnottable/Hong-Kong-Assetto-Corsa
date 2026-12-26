@@ -8,12 +8,13 @@ and 31 route records for future authoring.
 The **Lands Department 3D Visualisation Map** is the accepted scenery baseline.
 All 23 downloaded Hong Kong sheets across 9 connected clusters now use
 photographed LandsD ground and terrain-fitted at-grade road collision
-(1,326,906 road triangles across 31 surface models), including the five-sheet
+(1,326,904 road triangles across 31 surface models), including the five-sheet
 Kowloon starting area with textured façades, 1,134 alpha-cut roadside trees
-and a three-level interchange (Argyle Street Flyover and Princess Margaret
-Road Flyover). Textured LandsD building models cover ten local regions (8,987
-official models, 4,591 textured). Roadside scenery outside Kowloon
-(`cluster_02`–`cluster_09`) is queued next.
+and three surveyed Kowloon flyovers (8 decks total: Argyle Street Flyover,
+Princess Margaret Road Flyover and the four-deck Waterloo Road Flyover with
+both central SB ramps). Textured LandsD building models cover ten local
+regions (8,987 official models, 4,591 textured). Roadside scenery outside
+Kowloon (`cluster_02`–`cluster_09`) is building in parallel.
 [LandsD baseline and build instructions](projects/hk01_kam_tin/LANDSD_BASELINE.md)
 
 ## Build and drive / 安裝及試玩
@@ -30,19 +31,21 @@ official models, 4,591 textured). Roadside scenery outside Kowloon
    in Kowloon.
 
 The 55 regional road and ground models use photographed, mipmapped asphalt
-and terrain textures at their source physical scales. The December 26
-development installation adds the parapet-aligned Argyle Street Flyover twin
-decks (`argyle_flyover_road_candidate.kn5`), matching terrain-clearance
-Kowloon surfaces, upward-overlap-cleared Kowloon scenery, box-projected
-window façades on fallback buildings and the 16,384 × 16,384 minimap
-(3.66 m/px). Remaining flyovers, tunnels, some road connections, detailed
-roadside scenery outside the Kowloon area and verified driving-test routes
-still need authoring. The detailed Kowloon
-lane-support and boundary-height checks pass for all four sheets and their
-transition area. An earlier combined build reached the physics engine and
-received session information. Actual driving, in-game visual comparison and
-performance benchmarking remain open.
-[Argyle Street build and checks](projects/hk01_kam_tin/STREET_DETAIL.md#argyle-street-flyover)
+and terrain textures at their source physical scales. The December 26 100-model development installation (30,257,901 triangles,
+8.39 GB) adds all three parapet/guardrail-aligned Kowloon flyovers —
+Argyle Street Flyover (`argyle_flyover_road_candidate.kn5`), Princess Margaret
+Road Flyover (`pmr_flyover_road_candidate.kn5`) and the four-deck Waterloo
+Road Flyover (`waterloo_flyover_road_candidate.kn5`, restoring Prince Edward
+Road West and Boundary Street clearance to 7.51–8.08 m) — matching
+terrain-clearance 23-tile surfaces, upward-overlap-cleared Kowloon scenery,
+box-projected window façades on fallback buildings and the 16,384 × 16,384
+minimap (3.66 m/px). Remaining flyovers, tunnels, conditional-tag public
+roads (`4,605` ways / `463.8 km` queued for review), detailed roadside scenery
+outside Kowloon and verified driving-test routes still need authoring. The
+installed track manifest, `models.ini`, 16K minimap and KN5 geometry scans
+pass offline. Actual driving, in-game visual comparison and performance
+benchmarking remain open.
+[Kowloon flyover builds and checks](projects/hk01_kam_tin/STREET_DETAIL.md#argyle-street-flyover)
 
 An optional Lands Department building pass replaces matching blockout
 buildings with official 3D geometry in the ten locally covered regions. It
