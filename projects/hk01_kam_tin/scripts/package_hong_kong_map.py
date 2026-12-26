@@ -353,31 +353,70 @@ def flyover_inputs(folder, surface_folder):
     if surface_folder is None or not (surface_folder / "argyle_deck_clearance.json").is_file():
         raise ValueError("Argyle flyover packaging requires terrain-clearance surfaces")
     clearance = json.loads((surface_folder / "argyle_deck_clearance.json").read_text(encoding="utf-8"))
-    if clearance.get("deck_manifest_sha256") != digest(folder / "hk_full_manifest.json"):
-        raise ValueError("Rebuild terrain-clearance surfaces for the selected Argyle flyover candidate")
+    manifest_sha = digest(folder / "hk_full_manifest.json")
+    recorded = set(clearance.get("deck_manifest_sha256s", {}).values())
+    if clearance.get("deck_manifest_sha256"):
+        recorded.add(clearance["deck_manifest_sha256"])
+    if manifest_sha not in recorded:
+        raise ValueError(f"Rebuild terrain-clearance surfaces for flyover candidate {folder.name}")
     return review | {"triangles": checks["triangles"], "mesh_nodes": checks["mesh_nodes"],
                      "bytes": checks["file_bytes"]}
 
 
+def scenery_inputs(scenery_folder, surface_folder):
+    if scenery_folder is None:
+        return None
+    if surface_folder is None:
+        raise ValueError("Roadside scenery requires detailed LandsD surfaces")
+    verify_manifest(scenery_folder)
+    scenery = json.loads((scenery_folder / "scenery_report.json").read_text(encoding="utf-8"))
+    if scenery.get("origin_epsg2326") != ORIGIN.tolist():
+        raise ValueError("Roadside scenery uses a different map origin")
+    surface_ref = scenery_road_reference(surface_folder)
+    from shapely.geometry import shape
+    surface_mask = shape(surface_ref["replacement_mask_game_xz"]).buffer(1e-3)
+    entries = scenery.get("models")
+    if entries is None:
+        if scenery.get("road_reference") != surface_ref:
+            raise ValueError("Rebuild roadside scenery against the selected road footprint and clearance terrain")
+        entries = [scenery]
+    else:
+        for entry in entries:
+            ref = entry.get("road_reference", {})
+            if (ref.get("origin_epsg2326") != ORIGIN.tolist()
+                    or ref.get("clearance_terrain_sha256") != surface_ref["clearance_terrain_sha256"]
+                    or not ref.get("roads_grid_sha256")
+                    or any(surface_ref["roads_grid_sha256"].get(region) != sha
+                           for region, sha in ref["roads_grid_sha256"].items())
+                    or not surface_mask.covers(shape(ref["replacement_mask_game_xz"]))):
+                raise ValueError(f"Rebuild roadside scenery cluster {entry.get('model')} for the selected surfaces")
+    validated = []
+    for entry in entries:
+        path = scenery_folder / entry["model"]
+        if path.parent.resolve() != scenery_folder.resolve() or digest(path) != entry["kn5_sha256"]:
+            raise ValueError(f"Invalid roadside scenery model path/hash: {entry['model']}")
+        checks = scan(path, require_spawns=False)
+        if not checks["passed"] or checks["physical_mesh_hashes"]:
+            raise ValueError(f"Invalid roadside scenery {entry['model']}: {checks['errors']}")
+        validated.append(entry)
+    return {
+        "entries": validated,
+        "triangles": sum(entry["triangles"] for entry in validated),
+        "mesh_nodes": sum(entry["mesh_nodes"] for entry in validated),
+        "texture_gpu_payload_bytes": sum(entry["texture_gpu_payload_bytes"] for entry in validated),
+        "multi_cluster": "models" in scenery,
+    }
+
+
 def build(rows, output, official_folder=None, photographed_surfaces=False, surface_folder=None,
-          scenery_folder=None, flyover_folder=None):
+          scenery_folder=None, flyover_folders=None):
+    if isinstance(flyover_folders, Path):
+        flyover_folders = [flyover_folders]
     official = official_inputs(official_folder, rows)
     replacements = {row["region"]: row for row in official["models"]} if official else {}
     detailed = detailed_surface_inputs(surface_folder, rows)
-    flyover = flyover_inputs(flyover_folder, surface_folder)
-    scenery = None
-    if scenery_folder:
-        verify_manifest(scenery_folder)
-        scenery = json.loads((scenery_folder / "scenery_report.json").read_text(encoding="utf-8"))
-        if (not detailed or scenery["origin_epsg2326"] != ORIGIN.tolist()
-                or scenery.get("road_reference") != scenery_road_reference(surface_folder)):
-            raise ValueError("Rebuild roadside scenery against the selected road footprint and clearance terrain")
-        path = scenery_folder / scenery["model"]
-        if path.parent.resolve() != scenery_folder.resolve() or digest(path) != scenery["kn5_sha256"]:
-            raise ValueError("Invalid roadside scenery model path/hash")
-        checks = scan(path, require_spawns=False)
-        if not checks["passed"] or checks["physical_mesh_hashes"]:
-            raise ValueError(f"Invalid roadside scenery: {checks['errors']}")
+    flyovers = [(folder, flyover_inputs(folder, surface_folder)) for folder in (flyover_folders or ())]
+    scenery = scenery_inputs(scenery_folder, surface_folder) if scenery_folder else None
     output.mkdir()
     (output / "data").mkdir()
     (output / "ui").mkdir()
@@ -403,19 +442,26 @@ def build(rows, output, official_folder=None, photographed_surfaces=False, surfa
             results.append({key: value for key, value in row.items() if key != "source_hashes"})
         save(output / "landsd_surfaces_report.json", {key: value for key, value in detailed.items()
                                                       if key not in {"mask", "road_triangles"}})
-    if flyover:
-        shutil.copy2(flyover_folder / flyover["model"], output / flyover["model"])
-        results.append({"model": flyover["model"], "sha256": flyover["sha256"],
-                        "triangles": flyover["triangles"], "mesh_nodes": flyover["mesh_nodes"],
-                        "bytes": flyover["bytes"], "role": "argyle_street_flyover_deck"})
-        save(output / "argyle_flyover_report.json", {key: value for key, value in flyover.items()
-                                                      if key not in {"triangles", "mesh_nodes", "bytes"}})
+    if flyovers:
+        reports = []
+        for folder, flyover in flyovers:
+            shutil.copy2(folder / flyover["model"], output / flyover["model"])
+            results.append({"model": flyover["model"], "sha256": flyover["sha256"],
+                            "triangles": flyover["triangles"], "mesh_nodes": flyover["mesh_nodes"],
+                            "bytes": flyover["bytes"], "role": "survey_backed_flyover_deck"})
+            reports.append({key: value for key, value in flyover.items()
+                            if key not in {"triangles", "mesh_nodes", "bytes"}})
+        save(output / "argyle_flyover_report.json", reports[0] if len(reports) == 1 else {"flyovers": reports})
     if scenery:
-        shutil.copy2(scenery_folder / scenery["model"], output / scenery["model"])
-        results.append({"model": scenery["model"], "sha256": scenery["kn5_sha256"],
-                        "triangles": scenery["triangles"], "mesh_nodes": scenery["mesh_nodes"],
-                        "bytes": scenery["file_bytes"], "role": "landsd_textured_roadside_scenery"})
-        shutil.copy2(scenery_folder / "decimation_report.json", output / "landsd_scenery_report.json")
+        for entry in scenery["entries"]:
+            shutil.copy2(scenery_folder / entry["model"], output / entry["model"])
+            results.append({"model": entry["model"], "sha256": entry["kn5_sha256"],
+                            "triangles": entry["triangles"], "mesh_nodes": entry["mesh_nodes"],
+                            "bytes": entry["file_bytes"], "role": "landsd_textured_roadside_scenery"})
+        if (scenery_folder / "decimation_report.json").is_file():
+            shutil.copy2(scenery_folder / "decimation_report.json", output / "landsd_scenery_report.json")
+        elif scenery["multi_cluster"]:
+            shutil.copy2(scenery_folder / "scenery_report.json", output / "landsd_scenery_report.json")
     write_models_ini(output / "models.ini", (row["model"] for row in results))
     for name in ("surfaces.ini", "lighting.ini"):
         shutil.copy2(rows[0]["folder"] / "data" / name, output / "data" / name)
@@ -429,8 +475,8 @@ def build(rows, output, official_folder=None, photographed_surfaces=False, surfa
         version += "-official-buildings"
     if detailed:
         version += "-landsd-surfaces"
-    if flyover:
-        version += "-argyle-flyover"
+    if flyovers:
+        version += "-kowloon-flyovers" if len(flyovers) > 1 else "-argyle-flyover"
     if scenery:
         version += "-scenery"
     save(output / "ui/ui_track.json", {
@@ -444,7 +490,7 @@ def build(rows, output, official_folder=None, photographed_surfaces=False, surfa
         (f"Includes {official['official_buildings']} native LandsD building models in selected areas, "
          f"{official.get('textured_buildings', 0)} with source façades. " if official else "") +
         ("Photographed LandsD terrain and terrain-fitted road collision in the Kowloon source tiles. " if detailed else "") +
-        ("Includes surveyed Argyle Street Flyover twin decks. " if flyover else "") +
+        (f"Includes {len(flyovers)} surveyed Kowloon flyover twin-deck model(s). " if flyovers else "") +
         ("Native textured vegetation, infrastructure and roadside scenery in the Kowloon tiles. " if scenery else "") +
         "Bridge decks, tunnels, detailed scenery and complete route connectivity require further authoring.",
     })
@@ -475,12 +521,15 @@ def build(rows, output, official_folder=None, photographed_surfaces=False, surfa
         report["landsd_surfaces"] = {"sheets": [row["sheet"] for row in detailed["models"]],
                                     "road_triangles": len(detailed["road_triangles"]),
                                     "transition_width_m": detailed["transition_width_m"]}
-    if flyover:
-        report["argyle_flyover"] = {"model": flyover["model"], "sha256": flyover["sha256"],
-                                    "triangles": flyover["triangles"], "mesh_nodes": flyover["mesh_nodes"],
-                                    "carriageways": len(flyover["carriageways"])}
+    if flyovers:
+        report["flyovers"] = [{"model": f["model"], "sha256": f["sha256"],
+                               "triangles": f["triangles"], "mesh_nodes": f["mesh_nodes"],
+                               "carriageways": len(f["carriageways"])} for _, f in flyovers]
+        if len(flyovers) == 1:
+            report["argyle_flyover"] = report["flyovers"][0]
     if scenery:
-        report["landsd_scenery"] = {"triangles": scenery["triangles"], "mesh_nodes": scenery["mesh_nodes"],
+        report["landsd_scenery"] = {"models": [entry["model"] for entry in scenery["entries"]],
+                                    "triangles": scenery["triangles"], "mesh_nodes": scenery["mesh_nodes"],
                                     "texture_gpu_payload_bytes": scenery["texture_gpu_payload_bytes"]}
     save(output / "build_report.json", report)
     (output / "TESTING.txt").write_text(
@@ -537,8 +586,8 @@ def main():
                         help="Prepared photographed terrain and road collision from build_landsd_surfaces.py")
     parser.add_argument("--landsd-scenery", type=Path,
                         help="Prepared textured vegetation and roadside scenery from prepare_landsd_scenery.py")
-    parser.add_argument("--argyle-flyover", type=Path,
-                        help="Prepared Argyle Street Flyover road candidate from build_argyle_flyover.py")
+    parser.add_argument("--argyle-flyover", "--flyover", dest="flyovers", action="append", type=Path,
+                        help="Prepared survey-backed flyover candidate folder(s). Repeat for multiple bridges.")
     args = parser.parse_args()
     if args.install_root:
         if not (args.install_root / "acs.exe").is_file() or not (args.install_root / "content/tracks").is_dir():
@@ -554,7 +603,7 @@ def main():
     with TemporaryDirectory(dir=args.output.parent, prefix=".hong_kong_") as temporary:
         staged = Path(temporary) / TRACK
         summary = build(rows, staged, args.official_buildings, args.photographed_surfaces,
-                        args.landsd_surfaces, args.landsd_scenery, args.argyle_flyover)
+                        args.landsd_surfaces, args.landsd_scenery, args.flyovers)
         publish(staged, args.output)
     if args.install_root:
         publish(args.output, args.install_root / "content/tracks" / TRACK)

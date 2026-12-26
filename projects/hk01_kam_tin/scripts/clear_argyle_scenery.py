@@ -13,7 +13,7 @@ import shapely as geo
 
 from audit_argyle_scenery import Deck, audit, wheel_corridor
 from build_landsd_surfaces import clip_attributes
-from clear_argyle_deck import CANDIDATE, load_deck
+from clear_argyle_deck import CANDIDATE, load_deck, load_decks
 from collect_build_data import ROOT, digest
 from kn5_test_writer import mesh_blob
 from package_hong_kong_map import Kn5, ORIGIN, publish, verify_manifest
@@ -100,13 +100,25 @@ def clip_node_upward_overlaps(node, deck, hit_faces, height_margin_m=.02):
     return new_nodes, clipped_faces, dropped_area
 
 
-def clear_scenery(source_dir, candidate_dir, output_dir):
+def clear_scenery(source_dir, candidate_dirs, output_dir, *, model_name=None, upward_prefixes=()):
+    if isinstance(candidate_dirs, Path):
+        candidate_dirs = [candidate_dirs]
     verify_manifest(source_dir)
     report = json.loads((source_dir / "scenery_report.json").read_text(encoding="utf-8"))
-    model_name = report["model"]
-    deck = load_deck(candidate_dir)
+    target_entry = None
+    if model_name is None and "model" in report:
+        model_name = report["model"]
+    elif "models" in report:
+        if model_name is None:
+            model_name = report["models"][0]["model"]
+        target_entry = next((e for e in report["models"] if e["model"] == model_name), None)
+        if target_entry is None:
+            raise ValueError(f"Scenery model {model_name} not found in scenery_report.json")
+    deck = load_decks(candidate_dirs)
     hits = audit(source_dir / model_name, deck, .02, 2.)
-    by_node = {row["node"]: row["faces"] for row in hits if "INFRASTRUCTURE_TB_" in row["node"]}
+    allowed = ("INFRASTRUCTURE_TB_", *upward_prefixes)
+    by_node = {row["node"]: row["faces"] for row in hits
+               if any(token in row["node"] for token in allowed)}
 
     model = Kn5(source_dir / model_name)
     new_children = []
@@ -133,19 +145,35 @@ def clear_scenery(source_dir, candidate_dir, output_dir):
     if not checks["passed"] or checks["physical_mesh_hashes"]:
         raise ValueError(f"Cleared scenery failed KN5 verification: {checks['errors']}")
 
-    corridor = wheel_corridor(candidate_dir)
+    corridor_tris = []
+    for cdir in candidate_dirs:
+        corridor_tris.append(wheel_corridor(cdir).triangles)
+    corridor = Deck(np.concatenate(corridor_tris))
     remaining_wheel = audit(out_model, corridor, .02, 2.)
     remaining_full = audit(out_model, deck, .02, 2.)
-    new_report = {key: value for key, value in checks.items() if key not in {"physical_mesh_hashes", "logical_nodes"}}
-    new_report["model"] = model_name
-    new_report["origin_epsg2326"] = report["origin_epsg2326"]
-    new_report["road_reference"] = report["road_reference"]
-    new_report["surface_dependency_sha256"] = report["surface_dependency_sha256"]
+    updated_meta = {key: value for key, value in checks.items() if key not in {"physical_mesh_hashes", "logical_nodes"}}
+    if target_entry is not None:
+        target_entry.update(updated_meta)
+        new_report = report | {
+            "triangles": sum(e["triangles"] for e in report["models"]),
+            "mesh_nodes": sum(e["mesh_nodes"] for e in report["models"]),
+            "texture_gpu_payload_bytes": sum(e["texture_gpu_payload_bytes"] for e in report["models"]),
+        }
+    else:
+        new_report = updated_meta | {
+            "model": model_name,
+            "origin_epsg2326": report["origin_epsg2326"],
+            "road_reference": report["road_reference"],
+            "surface_dependency_sha256": report["surface_dependency_sha256"],
+        }
     clearance = {
         "source_scenery_sha256": digest(source_dir / model_name),
-        "deck_manifest_sha256": digest(candidate_dir / "hk_full_manifest.json"),
+        "model": model_name,
+        "deck_manifest_sha256s": {d.name: digest(d / "hk_full_manifest.json") for d in candidate_dirs},
+        "upward_prefixes": list(allowed),
         "changed_nodes": changes,
         "remaining_wheel_corridor_faces": sum(len(r["faces"]) for r in remaining_wheel),
+        "remaining_wheel_corridor_upward_faces": sum(r["upward_faces"] for r in remaining_wheel),
         "remaining_full_deck_faces": sum(len(r["faces"]) for r in remaining_full),
         "remaining_full_deck_upward_faces": sum(r["upward_faces"] for r in remaining_full),
         "remaining_full_deck_nodes": remaining_full,
@@ -161,15 +189,21 @@ def clear_scenery(source_dir, candidate_dir, output_dir):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=ROOT / "gis/landsd_scenery")
-    parser.add_argument("--candidate", type=Path, default=CANDIDATE)
+    parser.add_argument("--candidate", action="append", type=Path,
+                        help="Flyover candidate folder(s). Repeat for multiple decks.")
+    parser.add_argument("--model-name", help="Specific KN5 inside a multi-cluster scenery folder")
+    parser.add_argument("--upward-prefix", action="append", default=[],
+                        help="Additional node-name substring whose upward faces overlap a flyover deck")
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
+    candidates = args.candidate or [CANDIDATE]
     if args.output.resolve() == args.source.resolve():
         parser.error("Choose a separate output for cleared scenery")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".argyle_scenery_") as temporary:
         staged = Path(temporary) / "scenery"
-        result = clear_scenery(args.source, args.candidate, staged)
+        result = clear_scenery(args.source, candidates, staged,
+                               model_name=args.model_name, upward_prefixes=args.upward_prefix)
         publish(staged, args.output)
     print(json.dumps(result, indent=2))
 

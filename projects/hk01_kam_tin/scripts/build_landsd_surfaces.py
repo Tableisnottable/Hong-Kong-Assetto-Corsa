@@ -263,6 +263,10 @@ def crop_regional_surfaces(model, global_mask, offset, *, inside=False):
                 children.append(node)
             continue
         clipped = clip_attributes(attributes, mask, inside=inside).astype("<f4")
+        if len(clipped):
+            xyz = clipped[:, :, :3].astype(float)
+            areas = np.linalg.norm(np.cross(xyz[:, 1] - xyz[:, 0], xyz[:, 2] - xyz[:, 0]), axis=1)
+            clipped = clipped[areas >= 2e-8]
         changed += 1
         cast, visible, _ = struct.unpack_from("3B", node.payload)
         lodout = struct.unpack_from("<f", node.payload, len(node.payload) - 21)[0]
@@ -678,24 +682,39 @@ def build(source, rows, output, checkpoint_dir=None):
     structure_parts = {}
     for folder, summary in summaries:
         proposed_mask = shape(summary["replacement_mask_game_xz"])
-        mask = proposed_mask.difference(occupied)
-        if mask.is_empty or mask.area <= .01:
-            raise ValueError("A detailed surface cluster has no exclusive replacement area")
-        for model in summary["models"]:
-            path = folder / model["model"]
-            kn5 = Kn5(path)
-            crop_regional_surfaces(kn5, mask, np.zeros(3), inside=True)
-            kn5.write(path)
-            checks = scan(path, require_spawns=False)
-            if not checks["passed"] or not checks["physical_mesh_hashes"]:
-                raise ValueError(f"Exclusive detailed surface failed verification: {model['model']}: "
-                                 f"{checks['errors']}")
-            model["sha256"] = digest(path)
-            model["bytes"] = path.stat().st_size
-            model["triangles"] = checks["triangles"]
-            model["mesh_nodes"] = checks["mesh_nodes"]
-        with np.load(folder / "road_collision.npz") as data:
-            collision = clip_collision_triangles(data["triangles"], mask)
+        if occupied.is_empty or not proposed_mask.intersects(occupied):
+            mask = proposed_mask
+            for model in summary["models"]:
+                path = folder / model["model"]
+                checks = scan(path, require_spawns=False)
+                if not checks["passed"] or not checks["physical_mesh_hashes"]:
+                    raise ValueError(f"Detailed surface failed verification: {model['model']}: "
+                                     f"{checks['errors']}")
+                model["sha256"] = digest(path)
+                model["bytes"] = path.stat().st_size
+                model["triangles"] = checks["triangles"]
+                model["mesh_nodes"] = checks["mesh_nodes"]
+            with np.load(folder / "road_collision.npz") as data:
+                collision = data["triangles"].copy()
+        else:
+            mask = proposed_mask.difference(occupied)
+            if mask.is_empty or mask.area <= .01:
+                raise ValueError("A detailed surface cluster has no exclusive replacement area")
+            for model in summary["models"]:
+                path = folder / model["model"]
+                kn5 = Kn5(path)
+                crop_regional_surfaces(kn5, mask, np.zeros(3), inside=True)
+                kn5.write(path)
+                checks = scan(path, require_spawns=False)
+                if not checks["passed"] or not checks["physical_mesh_hashes"]:
+                    raise ValueError(f"Exclusive detailed surface failed verification: {model['model']}: "
+                                     f"{checks['errors']}")
+                model["sha256"] = digest(path)
+                model["bytes"] = path.stat().st_size
+                model["triangles"] = checks["triangles"]
+                model["mesh_nodes"] = checks["mesh_nodes"]
+            with np.load(folder / "road_collision.npz") as data:
+                collision = clip_collision_triangles(data["triangles"], mask)
         if not len(collision):
             raise ValueError("An exclusive detailed surface has no road collision")
         np.savez_compressed(folder / "road_collision.npz", triangles=collision)

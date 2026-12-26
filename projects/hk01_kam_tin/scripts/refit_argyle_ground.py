@@ -31,6 +31,11 @@ FULL_AREAS = (
     (LineString([(836134., 820159.), (836464., 820299.)]).buffer(26.), BLEND_M),
     (LineString([(836551., 820354.), (836631., 820403.)]).buffer(11.), 22.),
 )
+# Refit only the elevated viaduct span over lower roads; keep the northern
+# Waterloo Road ramp embankment (N > 820365) at its approach elevation.
+PMR_AREAS = (
+    (LineString([(836390., 820312.), (836402., 820278.), (836506., 820090.)]).buffer(22.), 28.),
+)
 
 
 def static_faces(node):
@@ -103,6 +108,18 @@ def refit_node(node, native, profile, roads, areas):
             raise ValueError(f"Refitted road grade exceeds 25 degrees in {node.name}: "
                              f"{slopes.max():.2f} at {location.round(2).tolist()} "
                              f"(face area {np.linalg.norm(changed_normals[slopes.argmax()]) / 2.:.5f} m²)")
+    # Remove any microscopic slivers that collapsed to zero area after elevation refitting.
+    areas = np.linalg.norm(face_normals, axis=1)
+    keep = areas >= 2e-8
+    if not keep.all():
+        kept_indices = faces[keep]
+        count_offset = node.vertex_offset + node.vertex_count * node.vertex_stride
+        index_offset = count_offset + 4
+        trailer = node.payload[index_offset + node.index_count * 2:]
+        import struct
+        node.index_count = kept_indices.size
+        node.payload = (node.payload[:count_offset] + struct.pack("<I", node.index_count)
+                        + kept_indices.astype("<u2").tobytes() + trailer)
     return int(changed.sum())
 
 
@@ -129,16 +146,18 @@ def review_ground(before, after):
     return reports
 
 
-def build(source, output, *, full_approaches=False):
+def build(source, output, *, full_approaches=False, include_pmr=False):
     manifest = verify_manifest(source)
     prepared = json.loads((source / "prepared.json").read_text(encoding="utf-8"))
     if prepared["origin_epsg2326"] != ORIGIN.tolist():
         raise ValueError("Detailed surfaces use a different map origin")
     tile_index = json.loads((TILE.parents[1] / "prepared_sources.json").read_text(encoding="utf-8"))["tiles"]
-    sheets = (SHEET, "11-NW-15C") if full_approaches else (SHEET,)
+    sheets = (SHEET, "11-NW-15C") if (full_approaches or include_pmr) else (SHEET,)
     by_sheet = {row["sheet"]: row for row in tile_index}
     source_paths = [next((ROOT / by_sheet[name]["folder"]).glob("TERRAIN*/*/*.gltf")) for name in sheets]
     areas = FULL_AREAS if full_approaches else ((CORE, BLEND_M),)
+    if include_pmr:
+        areas = areas + PMR_AREAS
     footprint = geo.union_all([core.buffer(blend) for core, blend in areas])
     extent = geo.union_all([Polygon(by_sheet[name]["bounds_epsg2326"]) for name in sheets], grid_size=.002)
     if not extent.contains(footprint):
@@ -154,7 +173,7 @@ def build(source, output, *, full_approaches=False):
     changed = 0
     base_hashes = {}
     for model_row in prepared["models"]:
-        if model_row["sheet"] != SHEET and not (full_approaches and model_row["sheet"] == "transition_collar"):
+        if model_row["sheet"] not in sheets and not ((full_approaches or include_pmr) and model_row["sheet"] == "transition_collar"):
             continue
         model_path = output / model_row["model"]
         model = Kn5(model_path)
@@ -192,6 +211,8 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--full-approaches", action="store_true",
                         help="Extend the refit through the crossings and eastern approach")
+    parser.add_argument("--include-pmr", action="store_true",
+                        help="Also refit ground and lower roads beneath Princess Margaret Road Flyover")
     args = parser.parse_args()
     args.output = args.output or (FULL_OUTPUT if args.full_approaches else OUTPUT)
     if args.source.resolve() == args.output.resolve():
@@ -199,7 +220,7 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".argyle_ground_") as temporary:
         staged = Path(temporary)
-        result = build(args.source, staged, full_approaches=args.full_approaches)
+        result = build(args.source, staged, full_approaches=args.full_approaches, include_pmr=args.include_pmr)
         publish(staged, args.output)
     print(json.dumps(result, indent=2))
 

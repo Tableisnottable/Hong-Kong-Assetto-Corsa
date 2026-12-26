@@ -140,9 +140,16 @@ def load_deck(folder):
     return Deck(np.concatenate(triangles).astype(float))
 
 
-def build(source, candidate, output):
+def load_decks(folders):
+    triangles = [load_deck(folder).triangles for folder in folders]
+    return Deck(np.concatenate(triangles).astype(float))
+
+
+def build(source, candidates, output):
+    if isinstance(candidates, Path):
+        candidates = [candidates]
     manifest = verify_manifest(source)
-    deck = load_deck(candidate)
+    deck = load_decks(candidates)
     prepared = json.loads((source / "prepared.json").read_text(encoding="utf-8"))
     if prepared["origin_epsg2326"] != ORIGIN.tolist():
         raise ValueError("Detailed surfaces use a different map origin")
@@ -151,7 +158,7 @@ def build(source, candidate, output):
             shutil.copy2(source / name, output / name)
     changes = {}
     for row in prepared["models"]:
-        if row["sheet"] not in {SHEET, "transition_collar"}:
+        if row["sheet"] not in {SHEET, "11-NW-15C", "transition_collar"}:
             continue
         path = output / row["model"]
         changed = clear_model(path, deck)
@@ -170,9 +177,11 @@ def build(source, candidate, output):
         changes[path.name] = changed
         row.update({"sha256": checks["kn5_sha256"], "bytes": checks["file_bytes"],
                     "triangles": checks["triangles"], "mesh_nodes": checks["mesh_nodes"]})
+    manifest_hashes = {folder.name: digest(folder / "hk_full_manifest.json") for folder in candidates}
     result = {"design_terrain_gap_m": TERRAIN_GAP_M, "maximum_overlap_tolerance_m": FLOAT_TOLERANCE_M,
               "changed_source_terrain_faces": changes, "road_collision_sha256": digest(output / "road_collision.npz"),
-              "deck_manifest_sha256": digest(candidate / "hk_full_manifest.json")}
+              "deck_manifest_sha256": next(iter(manifest_hashes.values())),
+              "deck_manifest_sha256s": manifest_hashes}
     save(output / "argyle_deck_clearance.json", result)
     save(output / "prepared.json", prepared)
     save(output / "hk_full_manifest.json", {"track": "landsd_surfaces", "files": {
@@ -183,15 +192,17 @@ def build(source, candidate, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=FULL_OUTPUT)
-    parser.add_argument("--candidate", type=Path, default=CANDIDATE)
+    parser.add_argument("--candidate", action="append", type=Path,
+                        help="Flyover candidate folder(s). Repeat to clear terrain under multiple decks.")
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
-    if args.output.resolve() in {args.source.resolve(), args.candidate.resolve()}:
+    candidates = args.candidate or [CANDIDATE]
+    if args.output.resolve() in {args.source.resolve(), *(c.resolve() for c in candidates)}:
         parser.error("Choose a separate output for the clearance surfaces")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".argyle_clearance_") as temporary:
         staged = Path(temporary)
-        result = build(args.source, args.candidate, staged)
+        result = build(args.source, candidates, staged)
         publish(staged, args.output)
     print(json.dumps(result, indent=2))
 

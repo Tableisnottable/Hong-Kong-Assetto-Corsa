@@ -33,7 +33,10 @@ def mesh_object(name, vertices, faces, uv, material, lodout, smooth=False):
 
 
 def main():
-    folder = Path(sys.argv[sys.argv.index("--") + 1])
+    args = sys.argv[sys.argv.index("--") + 1:]
+    folder = Path(args[0])
+    kn5_name = args[1] if len(args) > 1 else "landsd_kowloon_scenery.kn5"
+    report_name = args[2] if len(args) > 2 else "decimation_report.json"
     prepared = json.loads((folder / "prepared.json").read_text(encoding="utf-8"))
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
@@ -109,12 +112,12 @@ def main():
                 if row["name"] in used_materials]
     settings = {name: {"ambient": .35, "diffuse": .65, "specular": .01} for name in materials}
     settings["HK_AUTHORED_FOLIAGE"].update(shader="ksPerPixelAT", alpha_ref=.45, ambient=.45, diffuse=.55)
-    result = export(folder / "landsd_kowloon_scenery.kn5", objects, texture_rows, textures, [], settings)
-    (folder / "decimation_report.json").write_text(json.dumps({"categories": dict(counts), "meshes": records,
-                                                              "authored_trees": len(trees["locations"]),
-                                                              "roadside_band_m": trees["roadside_band_m"],
-                                                              "source_vegetation_faces_replaced": trees["source_faces_replaced"],
-                                                              "triangles": result["triangles"]}, indent=2), encoding="utf-8")
+    result = export(folder / kn5_name, objects, texture_rows, textures, [], settings)
+    (folder / report_name).write_text(json.dumps({"categories": dict(counts), "meshes": records,
+                                                  "authored_trees": len(trees["locations"]),
+                                                  "roadside_band_m": trees["roadside_band_m"],
+                                                  "source_vegetation_faces_replaced": trees["source_faces_replaced"],
+                                                  "triangles": result["triangles"]}, indent=2), encoding="utf-8")
     print(json.dumps({"triangles": result["triangles"], "categories": dict(counts)}, indent=2))
 
 
