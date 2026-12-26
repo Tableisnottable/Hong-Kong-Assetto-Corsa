@@ -36,6 +36,18 @@ class AccessRulesTests(unittest.TestCase):
             "highway": "trunk",
             "motor_vehicle:conditional": "designated @ (height>1.6 AND wind_speed>60)",
         }), "public_candidate")
+        self.assertEqual(classify_access_state({
+            "highway": "trunk",
+            "motor_vehicle:conditional": "no @ (learner AND Mo-Sa 07:30 - 19:30); yes @ (PH)",
+        }), "public_candidate")
+        self.assertEqual(classify_access_state({
+            "highway": "primary",
+            "motor_vehicle:conditional": "no @ (learner AND Mo-Sa 07:30-19:00; PH off)",
+        }), "public_candidate")
+        self.assertEqual(classify_access_state({
+            "highway": "secondary",
+            "motor_vehicle:backward:conditional": "no @ (learner)",
+        }), "public_candidate")
 
     def test_keeps_closed_emergency_event_and_non_road_ways_out(self):
         self.assertEqual(classify_access_state({

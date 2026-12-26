@@ -18,10 +18,11 @@ NON_BLOCKING_COND_PREFIXES = (
 BLOCKING_COND_KEYS = frozenset((
     "motorcar:conditional", "motor_vehicle:conditional",
     "vehicle:conditional", "access:conditional",
+    "motor_vehicle:forward:conditional", "motor_vehicle:backward:conditional",
 ))
 SAFE_HAZMAT_LEARNER_RE = re.compile(
-    r"^(?:hazmat[^;]*|learner(?:\s+and\s+mo-sa\s+[0-9:\s-]+)?)"
-    r"(?:\s*;\s*(?:hazmat[^;]*|learner(?:\s+and\s+mo-sa\s+[0-9:\s-]+)?))*$"
+    r"^(?:hazmat[^;]*|learner(?:\s+and\s+mo-sa\s+[0-9:\s-]+(?:\s*;\s*ph\s+off)?)?)"
+    r"(?:\s*;\s*(?:hazmat[^;]*|learner(?:\s+and\s+mo-sa\s+[0-9:\s-]+(?:\s*;\s*ph\s+off)?)?))*$"
 )
 
 
@@ -53,8 +54,9 @@ def is_private_car_safe_clause(clause):
     if not match:
         return False
     value, condition = match.group(1), match.group(2).strip()
-    if value in ("yes", "permissive") and any(
-        token in condition for token in ("learner", "hazmat", "franchised")
+    if value in ("yes", "permissive") and (
+        condition in ("ph", "public holiday")
+        or any(token in condition for token in ("learner", "hazmat", "franchised"))
     ):
         return True
     if value in ("no", "private", "designated"):
