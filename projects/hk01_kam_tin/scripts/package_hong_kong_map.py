@@ -223,7 +223,7 @@ def draw_map_roads(draw, lines, region, west, north, scale):
                       width=max(1, round(width / scale)))
 
 
-def draw_map(rows, output, spawn):
+def draw_map(rows, output, spawn, master=MASTER):
     (output / "data").mkdir(parents=True, exist_ok=True)
     (output / "ui").mkdir(parents=True, exist_ok=True)
     bounds = np.asarray([row["bounds"] for row in rows])
@@ -236,7 +236,7 @@ def draw_map(rows, output, spawn):
     draw = ImageDraw.Draw(image)
     for row in rows:
         region_id = row["id"].replace("hk_full_", "HK_").upper()
-        path = MASTER / "regions" / region_id / "roads_grid.json"
+        path = master / "regions" / region_id / "roads_grid.json"
         region = box(*row["bounds"])
         lines, _ = road_lines(json.loads(path.read_text(encoding="utf-8"))["roads"], region)
         draw_map_roads(draw, lines, region, west, north, scale)
@@ -327,14 +327,14 @@ def detailed_surface_inputs(folder, rows):
     return prepared | {"mask": shape(prepared["replacement_mask_game_xz"]), "road_triangles": triangles}
 
 
-def scenery_road_reference(surface_folder):
+def scenery_road_reference(surface_folder, master=MASTER):
     prepared = json.loads((surface_folder / "prepared.json").read_text(encoding="utf-8"))
     return {"origin_epsg2326": prepared["origin_epsg2326"],
             "replacement_mask_game_xz": prepared.get("source_mask_game_xz", prepared["replacement_mask_game_xz"]),
-            "roads_grid_sha256": {region: digest(ROOT / "gis/hong_kong_master/regions" /
+            "roads_grid_sha256": {region: digest(master / "regions" /
                 region.replace("hk_full_", "HK_").upper() / "roads_grid.json")
                 for region in sorted(prepared["affected_regions"])},
-            "clearance_terrain_sha256": digest(ROOT / "gis/hong_kong_master/hk_terrain_5m.npz")}
+            "clearance_terrain_sha256": digest(master / "hk_terrain_5m.npz")}
 
 
 def flyover_inputs(folder, surface_folder):
@@ -363,7 +363,7 @@ def flyover_inputs(folder, surface_folder):
                      "bytes": checks["file_bytes"]}
 
 
-def scenery_inputs(scenery_folder, surface_folder):
+def scenery_inputs(scenery_folder, surface_folder, master=MASTER):
     if scenery_folder is None:
         return None
     if surface_folder is None:
@@ -372,7 +372,7 @@ def scenery_inputs(scenery_folder, surface_folder):
     scenery = json.loads((scenery_folder / "scenery_report.json").read_text(encoding="utf-8"))
     if scenery.get("origin_epsg2326") != ORIGIN.tolist():
         raise ValueError("Roadside scenery uses a different map origin")
-    surface_ref = scenery_road_reference(surface_folder)
+    surface_ref = scenery_road_reference(surface_folder, master=master)
     from shapely.geometry import shape
     surface_mask = shape(surface_ref["replacement_mask_game_xz"]).buffer(1e-3)
     entries = scenery.get("models")
@@ -409,14 +409,14 @@ def scenery_inputs(scenery_folder, surface_folder):
 
 
 def build(rows, output, official_folder=None, photographed_surfaces=False, surface_folder=None,
-          scenery_folder=None, flyover_folders=None):
+          scenery_folder=None, flyover_folders=None, master=MASTER):
     if isinstance(flyover_folders, Path):
         flyover_folders = [flyover_folders]
     official = official_inputs(official_folder, rows)
     replacements = {row["region"]: row for row in official["models"]} if official else {}
     detailed = detailed_surface_inputs(surface_folder, rows)
     flyovers = [(folder, flyover_inputs(folder, surface_folder)) for folder in (flyover_folders or ())]
-    scenery = scenery_inputs(scenery_folder, surface_folder) if scenery_folder else None
+    scenery = scenery_inputs(scenery_folder, surface_folder, master=master) if scenery_folder else None
     output.mkdir()
     (output / "data").mkdir()
     (output / "ui").mkdir()
@@ -467,7 +467,7 @@ def build(rows, output, official_folder=None, photographed_surfaces=False, surfa
         shutil.copy2(rows[0]["folder"] / "data" / name, output / "data" / name)
     shutil.copy2(ROOT / "ATTRIBUTION.md", output / "ATTRIBUTION.md")
     spawn = regional_results[0]["spawn_checks"]["AC_PIT_0"]["position_m"]
-    bounds = draw_map(rows, output, spawn)
+    bounds = draw_map(rows, output, spawn, master=master)
     km = sum(float(json.loads((row["folder"] / "ui/ui_track.json").read_text(encoding="utf-8"))
                    ["length"].split()[0]) for row in rows)
     version = VERSION + ("-photographed-surfaces" if photographed_surfaces else "")
@@ -576,6 +576,7 @@ def publish(source, destination):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-root", type=Path, default=ROOT / "release_full_hk/content/tracks")
+    parser.add_argument("--master", type=Path, default=MASTER)
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--install-root", type=Path, help="Assetto Corsa root to install into")
     parser.add_argument("--official-buildings", type=Path,
@@ -603,7 +604,7 @@ def main():
     with TemporaryDirectory(dir=args.output.parent, prefix=".hong_kong_") as temporary:
         staged = Path(temporary) / TRACK
         summary = build(rows, staged, args.official_buildings, args.photographed_surfaces,
-                        args.landsd_surfaces, args.landsd_scenery, args.flyovers)
+                        args.landsd_surfaces, args.landsd_scenery, args.flyovers, master=args.master)
         publish(staged, args.output)
     if args.install_root:
         publish(args.output, args.install_root / "content/tracks" / TRACK)

@@ -33,14 +33,14 @@ OUTPUT = ROOT / "gis/landsd_scenery"
 ROADSIDE_TREE_BAND_M = 35.
 
 
-def prepare_authored_trees(output, prepared):
+def prepare_authored_trees(output, prepared, master=MASTER):
     """Replace scanned crowns using their canopy maxima and mapped clearance."""
-    terrain = Terrain(MASTER / "hk_terrain_5m.npz")
+    terrain = Terrain(master / "hk_terrain_5m.npz")
     bounds = shape(prepared["road_reference"]["replacement_mask_game_xz"])
     coverage = geo.transform(bounds, lambda xy: xy * [1, -1] + ORIGIN)
     roads, buildings = [], []
     for region in prepared["road_reference"]["roads_grid_sha256"]:
-        folder = MASTER / "regions" / region.replace("hk_full_", "HK_").upper()
+        folder = master / "regions" / region.replace("hk_full_", "HK_").upper()
         records = json.loads((folder / "roads_grid.json").read_text(encoding="utf-8"))["roads"]
         roads.append(road_surfaces(records, coverage)[0])
         footprints = json.loads((folder / "building_footprints_grid.json").read_text(encoding="utf-8"))["buildings"]
@@ -73,13 +73,13 @@ def prepare_authored_trees(output, prepared):
     print(f"Prepared {len(locations)} source-canopy tree placements", flush=True)
 
 
-def cluster_road_reference(surfaces, tiles):
+def cluster_road_reference(surfaces, tiles, master=MASTER):
     prepared = json.loads((surfaces / "prepared.json").read_text(encoding="utf-8"))
     source_cov = geo.union_all([Polygon(tile["bounds_epsg2326"]) for tile in tiles], grid_size=.002)
     mask = geo.transform(source_cov, lambda xy: (xy - ORIGIN) * [1, -1])
     region_index = {
         row["id"].lower().replace("hk_", "hk_full_"): row["bounds_epsg2326"]
-        for row in json.loads((MASTER / "regions.json").read_text(encoding="utf-8"))["regions"]
+        for row in json.loads((master / "regions.json").read_text(encoding="utf-8"))["regions"]
     }
     regions = [region for region in sorted(prepared["affected_regions"])
                if region in region_index and geo.box(*region_index[region]).intersects(source_cov)]
@@ -87,31 +87,31 @@ def cluster_road_reference(surfaces, tiles):
         raise ValueError(f"No affected regions intersect cluster sheets {[t['sheet'] for t in tiles]}")
     return {"origin_epsg2326": prepared["origin_epsg2326"],
             "replacement_mask_game_xz": geo.geometry.mapping(mask),
-            "roads_grid_sha256": {region: digest(MASTER / "regions" /
+            "roads_grid_sha256": {region: digest(master / "regions" /
                 region.replace("hk_full_", "HK_").upper() / "roads_grid.json")
                 for region in regions},
-            "clearance_terrain_sha256": digest(MASTER / "hk_terrain_5m.npz")}
+            "clearance_terrain_sha256": digest(master / "hk_terrain_5m.npz")}
 
 
 def prepare(source, surfaces, output, *, selected_tiles=None, reference=None,
-            texture_limit=2048, veg_texture_limit=None):
+            texture_limit=2048, veg_texture_limit=None, master=MASTER):
     veg_texture_limit = texture_limit if veg_texture_limit is None else veg_texture_limit
     output.mkdir(parents=True, exist_ok=True)
     (output / "meshes").mkdir(exist_ok=True)
     (output / "textures").mkdir(exist_ok=True)
     (output / "checkpoints").mkdir(exist_ok=True)
     verify_manifest(surfaces)
-    reference = reference or scenery_road_reference(surfaces)
+    reference = reference or scenery_road_reference(surfaces, master=master)
     dependency_hash = hashlib.sha256(json.dumps(reference, sort_keys=True).encode()).hexdigest()
     coverage = geo.transform(shape(reference["replacement_mask_game_xz"]), lambda xy: xy * [1, -1] + ORIGIN)
     road_shapes = []
     for region in reference["roads_grid_sha256"]:
-        path = MASTER / "regions" / region.replace("hk_full_", "HK_").upper() / "roads_grid.json"
+        path = master / "regions" / region.replace("hk_full_", "HK_").upper() / "roads_grid.json"
         records = json.loads(path.read_text(encoding="utf-8"))["roads"]
         road_shapes.append(road_surfaces(records, coverage)[0])
     road = geo.transform(geo.union_all(road_shapes), lambda xy: (xy - ORIGIN) * [1, -1]).buffer(.35)
     geo.prepare(road)
-    terrain = Terrain(MASTER / "hk_terrain_5m.npz")
+    terrain = Terrain(master / "hk_terrain_5m.npz")
     sources = json.loads((source / "prepared_sources.json").read_text(encoding="utf-8"))
     tiles = selected_tiles if selected_tiles is not None else sources["tiles"]
     meshes, materials, source_records, rejected = [], {}, [], []
@@ -233,9 +233,9 @@ def prepare(source, surfaces, output, *, selected_tiles=None, reference=None,
 
 
 def build_cluster_scenery(source, surfaces, output, blender, cluster_name, tiles,
-                          texture_limit, veg_texture_limit, work_root):
+                          texture_limit, veg_texture_limit, work_root, master=MASTER):
     work_dir = work_root if cluster_name == "cluster_01" else work_root / cluster_name
-    reference = json.loads(json.dumps(cluster_road_reference(surfaces, tiles)))
+    reference = json.loads(json.dumps(cluster_road_reference(surfaces, tiles, master=master)))
     kn5_name = f"landsd_scenery_{cluster_name}.kn5"
     report_name = f"decimation_report_{cluster_name}.json"
     meta_path = output / f"scenery_{cluster_name}.json"
@@ -247,9 +247,9 @@ def build_cluster_scenery(source, surfaces, output, blender, cluster_name, tiles
             print(f"Reused completed scenery {cluster_name} ({kn5_name})", flush=True)
             return cached
     prepare(source, surfaces, work_dir, selected_tiles=tiles, reference=reference,
-            texture_limit=texture_limit, veg_texture_limit=veg_texture_limit)
+            texture_limit=texture_limit, veg_texture_limit=veg_texture_limit, master=master)
     prepared = json.loads((work_dir / "prepared.json").read_text(encoding="utf-8"))
-    prepare_authored_trees(work_dir, prepared)
+    prepare_authored_trees(work_dir, prepared, master=master)
     subprocess.run([str(blender), "--background", "--factory-startup", "--python-exit-code", "1",
                     "--python", str(ROOT / "scripts/build_landsd_scenery.py"), "--",
                     str(work_dir), kn5_name, report_name], check=True)
@@ -277,6 +277,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=ROOT / "source/full_map_visualisation")
     parser.add_argument("--surfaces", type=Path, default=ROOT / "gis/landsd_surfaces")
+    parser.add_argument("--master", type=Path, default=MASTER)
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--work-root", type=Path, help="Reusable checkpoint workspace")
     parser.add_argument("--cluster", action="append", help="Build specific cluster(s), e.g. cluster_01")
@@ -298,7 +299,7 @@ def main():
                 continue
             limit, veg_limit = (2048, 2048) if name == "cluster_01" else (1024, 512)
             entries.append(build_cluster_scenery(args.source, args.surfaces, args.output, args.blender,
-                                                 name, tiles, limit, veg_limit, work_root))
+                                                 name, tiles, limit, veg_limit, work_root, master=args.master))
         if not entries:
             raise ValueError(f"No matching clusters found for {sorted(wanted)}")
         report = {
@@ -316,8 +317,8 @@ def main():
         print(json.dumps({k: v for k, v in report.items() if k != "models"}, indent=2))
         return
     staged = work_root
-    prepare(args.source, args.surfaces, staged)
-    prepare_authored_trees(staged, json.loads((staged / "prepared.json").read_text(encoding="utf-8")))
+    prepare(args.source, args.surfaces, staged, master=args.master)
+    prepare_authored_trees(staged, json.loads((staged / "prepared.json").read_text(encoding="utf-8")), master=args.master)
     subprocess.run([str(args.blender), "--background", "--factory-startup", "--python-exit-code", "1",
                     "--python", str(ROOT / "scripts/build_landsd_scenery.py"), "--", str(staged)], check=True)
     model = staged / "landsd_kowloon_scenery.kn5"

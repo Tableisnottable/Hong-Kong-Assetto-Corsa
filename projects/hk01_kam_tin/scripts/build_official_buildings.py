@@ -227,10 +227,10 @@ def textured_attributes(part):
                            uv), axis=2).reshape(-1, 8).astype("<f4")
 
 
-def build(folders, regions, output, textured_folders=(), texture_cache=None):
+def build(folders, regions, output, textured_folders=(), texture_cache=None, master=MASTER):
     output.mkdir()
     grouped, skipped, source_count = source_buildings(folders, regions, textured_folders)
-    terrain = Terrain(MASTER / "hk_terrain_5m.npz")
+    terrain = Terrain(master / "hk_terrain_5m.npz")
     # Source colours are linear RGB. PNG diffuse textures store sRGB.
     grey = round((1.055 * .8 ** (1 / 2.4) - .055) * 255)
     base_textures = {"BUILDINGS": output / "official_fallback.png",
@@ -278,7 +278,7 @@ def build(folders, regions, output, textured_folders=(), texture_cache=None):
         if not candidates:
             continue
         region_id = row["id"].replace("hk_full_", "HK_").upper()
-        files = MASTER / "regions" / region_id
+        files = master / "regions" / region_id
         records = read(files / "building_footprints_grid.json")["buildings"]
         road, _, _ = surfaces(read(files / "roads_grid.json")["roads"], box(*row["bounds"]))
         accepted, rejected, replaced = select_replacements(candidates, records, road)
@@ -430,6 +430,7 @@ def main():
     parser.add_argument("--model-root", action="append", type=Path,
                         help="Extracted source folder containing nontextured_models_* folders. Repeat for more sources.")
     parser.add_argument("--source-root", type=Path, default=ROOT / "release_full_hk/content/tracks")
+    parser.add_argument("--master", type=Path, default=MASTER)
     parser.add_argument("--textured-root", action="append", type=Path,
                         help="Extracted Individualised tiles, with SHEET/BUILDING/model/model.gltf folders.")
     parser.add_argument("--texture-cache", type=Path,
@@ -445,7 +446,8 @@ def main():
         verify_manifest(texture_cache)
     with TemporaryDirectory(dir=args.output.parent, prefix=".official_buildings_") as temporary:
         staged = Path(temporary) / "buildings"
-        summary = build(folders, regions, staged, [p.resolve() for p in (args.textured_root or [])], texture_cache)
+        summary = build(folders, regions, staged, [p.resolve() for p in (args.textured_root or [])],
+                        texture_cache, master=args.master)
         publish(staged, args.output)
     print(json.dumps(summary, indent=2))
 

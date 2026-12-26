@@ -348,13 +348,13 @@ def draw_map(folder, region, lines, spawn):
         f"MAX_SIZE={size}\nX_OFFSET=0\nZ_OFFSET={north-south}\nDRAWING_SIZE=10\n", encoding="utf-8")
 
 
-def build(region, terrain, centres, textures, staging):
+def build(region, terrain, centres, textures, staging, master=MASTER):
     region_id = region["id"]
     track = region_id.lower().replace("hk_", "hk_full_")
     min_x, min_y, max_x, max_y = map(int, region["bounds_epsg2326"])
     origin = np.array([min_x, min_y])
     bounds = box(min_x, min_y, max_x, max_y)
-    files = MASTER / "regions" / region_id
+    files = master / "regions" / region_id
     road, lines, exclusions = surfaces(read(files / "roads_grid.json")["roads"], bounds)
     meshes, road_batches = [], []
     ground_count = water_count = 0
@@ -452,9 +452,14 @@ def install(folder, destination):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--region", action="append", help="Select a regional ID. Defaults to all regions.")
+    parser.add_argument("--master", type=Path, default=MASTER, help="Hong Kong master directory.")
+    parser.add_argument("--release", type=Path, default=RELEASE, help="Output regional release directory.")
     parser.add_argument("--install-root", type=Path, help="Assetto Corsa directory for verified new track IDs.")
     args = parser.parse_args()
-    regions = read(MASTER / "regions.json")["regions"]
+    master = args.master
+    release = args.release
+    release.mkdir(parents=True, exist_ok=True)
+    regions = read(master / "regions.json")["regions"]
     if args.region:
         unknown = set(args.region) - {region["id"] for region in regions}
         if unknown:
@@ -463,13 +468,13 @@ def main():
     if args.install_root and (not (args.install_root / "acs.exe").is_file() or
                               not (args.install_root / "content/tracks").is_dir()):
         parser.error("An Assetto Corsa installation must contain acs.exe and content/tracks")
-    tracks = RELEASE / "content/tracks"
+    tracks = release / "content/tracks"
     tracks.mkdir(parents=True, exist_ok=True)
-    terrain = Terrain(MASTER / "hk_terrain_5m.npz")
+    terrain = Terrain(master / "hk_terrain_5m.npz")
     centres = {row["id"]: row["approximate_location_epsg2326"] for row in
-               read(MASTER / "exam_route_name_candidates.json")["centres"]}
+               read(master / "exam_route_name_candidates.json")["centres"]}
     results = []
-    with TemporaryDirectory(dir=RELEASE, prefix=".build_") as temporary:
+    with TemporaryDirectory(dir=release, prefix=".build_") as temporary:
         staging = Path(temporary)
         textures = {}
         for material, color in COLORS.items():
@@ -482,7 +487,7 @@ def main():
                 Image.fromarray(np.clip(noise + color, 0, 255).astype(np.uint8)).save(path)
             textures[material] = path
         for region in regions:
-            row = build(region, terrain, centres, textures, staging)
+            row = build(region, terrain, centres, textures, staging, master=master)
             if row["status"] == "verified":
                 folder = staging / row["track"]
                 install(folder, tracks / folder.name)
@@ -493,7 +498,7 @@ def main():
             results.append(row)
             print(f"{row['region']}  {row['status']}  {row.get('road_line_km', 0):.1f} km", flush=True)
     name = "selected_regions.json" if args.region else "coverage.json"
-    save(RELEASE / name, {"regions": results, "scope": "Static verification. In-game Practice awaits testing."})
+    save(release / name, {"regions": results, "scope": "Static verification. In-game Practice awaits testing."})
 
 
 if __name__ == "__main__":

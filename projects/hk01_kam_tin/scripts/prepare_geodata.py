@@ -32,12 +32,8 @@ def line_parts(g):
     return []
 
 def access_state(t):
-    val = next((t[k] for k in ('motorcar','motor_vehicle','vehicle','access') if k in t), '')
-    if val in ('no','private','agricultural','forestry','delivery','customers','permit','military','emergency'):
-        return 'restricted_review'
-    if t.get('highway') in ('track','road','pedestrian','footway','path') or any(':conditional' in k for k in t):
-        return 'review'
-    return 'public_candidate'
+    from access_rules import classify_access_state
+    return classify_access_state(t)
 
 def road_width(t):
     try:

@@ -431,18 +431,18 @@ def reuse_checkpoint_cluster(source, rows, output, tiles, cluster_name, checkpoi
     return summary
 
 
-def build_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir=None):
+def build_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir=None, master=MASTER):
     output.mkdir()
     prepared = json.loads((source / "prepared_sources.json").read_text(encoding="utf-8"))
     extents = [Polygon(tile["bounds_epsg2326"]) for tile in tiles]
     source_coverage = geo.union_all(extents, grid_size=.002)
-    terrain = Terrain(MASTER / "hk_terrain_5m.npz")
+    terrain = Terrain(master / "hk_terrain_5m.npz")
     search = source_coverage.buffer(SOURCE_COLLAR_M + 40.).envelope
     available = [row for row in rows if box(*row["bounds"]).intersects(search)]
     road_shapes, road_lines, elevated_lines = [], [], []
     for row in available:
         region_id = row["id"].replace("hk_full_", "HK_").upper()
-        data = json.loads((MASTER / "regions" / region_id / "roads_grid.json").read_text(encoding="utf-8"))
+        data = json.loads((master / "regions" / region_id / "roads_grid.json").read_text(encoding="utf-8"))
         region = box(*row["bounds"])
         road, lines, _ = surfaces(data["roads"], region)
         structures, _ = structure_lines(data["roads"], region)
@@ -657,7 +657,7 @@ def reuse_verified_surface_cluster(source, rows, output, tiles):
     return prepared
 
 
-def build(source, rows, output, checkpoint_dir=None):
+def build(source, rows, output, checkpoint_dir=None, master=MASTER):
     """Build each connected survey-sheet cluster and combine the map references."""
     output.mkdir()
     prepared = json.loads((source / "prepared_sources.json").read_text(encoding="utf-8"))
@@ -672,7 +672,7 @@ def build(source, rows, output, checkpoint_dir=None):
         if summary is None and index == 1:
             summary = reuse_verified_surface_cluster(source, rows, folder, tiles)
         if summary is None:
-            summary = build_cluster(source, rows, folder, tiles, name, checkpoint_dir)
+            summary = build_cluster(source, rows, folder, tiles, name, checkpoint_dir, master=master)
         summaries.append((folder, summary))
         print(f"Built LandsD cluster {index}/{len(clusters)} ({', '.join(tile['sheet'] for tile in tiles)})", flush=True)
 
@@ -758,6 +758,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=ROOT / "source/full_map_visualisation")
     parser.add_argument("--source-root", type=Path, default=ROOT / "release_full_hk/content/tracks")
+    parser.add_argument("--master", type=Path, default=MASTER)
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--checkpoint-dir", type=Path,
                         help="Durable folder for completed survey-tile snapshots")
@@ -767,7 +768,7 @@ def main():
     checkpoint_dir = args.checkpoint_dir or args.output.parent / ("." + args.output.name + "_checkpoints")
     with TemporaryDirectory(dir=args.output.parent, prefix=".landsd_surfaces_") as temporary:
         staged = Path(temporary) / "surfaces"
-        summary = build(args.source, rows, staged, checkpoint_dir)
+        summary = build(args.source, rows, staged, checkpoint_dir, master=args.master)
         publish(staged, args.output)
     print(json.dumps({key: value for key, value in summary.items()
                       if key not in {"models", "replacement_mask_game_xz", "source_mask_game_xz"}}, indent=2))
