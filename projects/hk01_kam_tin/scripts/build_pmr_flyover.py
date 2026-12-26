@@ -207,9 +207,9 @@ def pmr_sections(line, opposite, width, approaches, source, ground, parapets, co
     return stations, sections, deck_y, int(valid.sum()), int(anchors.sum()), float(intervals.max()), float(grade.max())
 
 
-def build(output, ground_folder, argyle_folder=ARGYLE_CANDIDATE):
+def build(output, ground_folder, argyle_folder=ARGYLE_CANDIDATE, master=MASTER):
     source_path, = SOURCE_MODELS.rglob("I363752000807063A0.gltf")
-    roads_path = MASTER / "regions/HK_E834_N816/roads_grid.json"
+    roads_path = master / "regions/HK_E834_N816/roads_grid.json"
     ways = list(load_pmr_carriageways(roads_path))
     # Restrict elevation sampling to the PMR deck mesh primitive (excludes lampposts/piers).
     deck_parts = []
@@ -302,13 +302,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ground", type=Path, default=GROUND)
     parser.add_argument("--argyle", type=Path, default=ARGYLE_CANDIDATE)
+    parser.add_argument("--master", type=Path, default=MASTER)
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".pmr_") as temporary:
         staged = Path(temporary) / "candidate"
         staged.mkdir()
-        build(staged, args.ground, args.argyle)
+        build(staged, args.ground, args.argyle, master=args.master)
         publish(staged, args.output)
 
 

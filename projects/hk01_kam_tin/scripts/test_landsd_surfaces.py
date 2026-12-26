@@ -86,7 +86,7 @@ class LandsDSurfaceTests(unittest.TestCase):
         roads = box(-100, -3, 100, 3)
         extended = road_transition_coverage(coverage, roads, terrain)
         self.assertTrue(extended.covers(coverage))
-        self.assertGreater(extended.bounds[2], 40.)
+        self.assertGreater(extended.bounds[2], 20.)
         line = geo.LineString([[-100, 0], [100, 0]])
         profile = RoadHeightfield([({}, line, 6.)], terrain, extended, roads)
         mask = geo.transform(geo.intersection(extended, roads), lambda xy: (xy - ORIGIN) * [1, -1])

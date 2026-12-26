@@ -22,11 +22,31 @@ from verify_track import scan
 PRESETS = {
     "wing_tai": {
         "sheets": ("11-SE-19B",),
-        "roads_json": MASTER / "regions/HK_E840_N810/roads_grid.json",
+        "roads_rel": "regions/HK_E840_N810/roads_grid.json",
         # Refit only the central elevated span over 243675325 / 1567278052;
         # leave approach ramps (73379953, 1567278058) outside the core.
         "areas": (
             (LineString([(843106., 814155.), (843080., 814195.), (843058., 814228.)]).buffer(16.), 20.),
+        ),
+    },
+    "ekc_chatham": {
+        "sheets": ("11-NW-20D", "11-NW-25B"),
+        "roads_rel": "regions/HK_E834_N816/roads_grid.json",
+        # Refit Chatham Rd North / ground corridors beneath the elevated EKC span
+        # (225231463 / 45241820), staying strictly inside 11-NW-20D + 11-NW-25B
+        # with a 45 m blend so the 10 m DSM-to-native step stays below 20 degrees.
+        "areas": (
+            (LineString([(837250., 819300.), (837355., 819535.), (837430., 819725.)]).buffer(20.), 45.),
+        ),
+    },
+    "fat_kwong": {
+        "sheets": ("11-NW-25B",),
+        "roads_rel": "regions/HK_E834_N816/roads_grid.json",
+        # Refit Hung Hom ground roads beneath Fat Kwong St Flyover
+        # (1518755736 / 1518755737) with a 42 m blend so the ~10 m DSM step
+        # stays below 20 degrees inside 11-NW-25B.
+        "areas": (
+            (LineString([(837280., 818886.), (837355., 818877.), (837435., 818871.)]).buffer(18.), 42.),
         ),
     },
 }
@@ -43,7 +63,7 @@ def fit_regional_road_grid(roads_path, native, sheet_extent, footprint):
                            sample_elevation=native.highest, anchor_to_terrain=False), roads
 
 
-def build(source, output, preset_names):
+def build(source, output, preset_names, master=MASTER):
     manifest = verify_manifest(source)
     prepared = json.loads((source / "prepared.json").read_text(encoding="utf-8"))
     if prepared["origin_epsg2326"] != ORIGIN.tolist():
@@ -70,7 +90,7 @@ def build(source, output, preset_names):
         if not shape(prepared["replacement_mask_game_xz"]).contains(game_mask):
             raise ValueError(f"Preset {pname} crosses detailed surface boundary")
         native = Elevations(np.concatenate([source_terrain(p).triangles for p in source_paths]))
-        profile, pavement = fit_regional_road_grid(cfg["roads_json"], native, extent, footprint)
+        profile, pavement = fit_regional_road_grid(master / cfg["roads_rel"], native, extent, footprint)
         for path in source_paths:
             all_source_hashes[path.name] = digest(path)
         for row in prepared["models"]:
@@ -109,13 +129,14 @@ def main():
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--preset", action="append", choices=sorted(PRESETS), required=True)
+    parser.add_argument("--master", type=Path, default=MASTER)
     args = parser.parse_args()
     if args.source.resolve() == args.output.resolve():
         parser.error("Choose a separate output folder")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".cluster_ground_") as temporary:
         staged = Path(temporary)
-        result = build(args.source, staged, args.preset)
+        result = build(args.source, staged, args.preset, master=args.master)
         publish(staged, args.output)
     print(json.dumps(result, indent=2))
 

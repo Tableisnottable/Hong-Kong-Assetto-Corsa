@@ -319,9 +319,9 @@ def review_approach_joins(sections, approaches, deck, ground):
     return joins
 
 
-def build(output, spot_path, ground_folder, transport_lines=TRANSPORT_LINES):
+def build(output, spot_path, ground_folder, transport_lines=TRANSPORT_LINES, master=MASTER):
     source_path, = SOURCE_MODELS.rglob("I361262015407063A0.gltf")
-    roads_path = MASTER / "regions/HK_E834_N816/roads_grid.json"
+    roads_path = master / "regions/HK_E834_N816/roads_grid.json"
     ways = list(load_carriageways(roads_path))
     reference = infrastructure_tops(source_path)
     parapets = parapet_segments(source_path)
@@ -414,6 +414,7 @@ def main():
     parser.add_argument("--spot-heights", type=Path, default=SPOT_HEIGHTS)
     parser.add_argument("--transport-lines", type=Path, default=TRANSPORT_LINES)
     parser.add_argument("--ground", type=Path, default=GROUND)
+    parser.add_argument("--master", type=Path, default=MASTER)
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
     if args.fetch_survey:
@@ -422,7 +423,7 @@ def main():
     with TemporaryDirectory(dir=args.output.parent, prefix=".argyle_") as temporary:
         staged = Path(temporary) / "candidate"
         staged.mkdir()
-        build(staged, args.spot_heights, args.ground, args.transport_lines)
+        build(staged, args.spot_heights, args.ground, args.transport_lines, master=args.master)
         publish(staged, args.output)
 
 

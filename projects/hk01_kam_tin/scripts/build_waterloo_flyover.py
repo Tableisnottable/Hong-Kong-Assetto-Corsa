@@ -411,9 +411,9 @@ def build_ramp(name, line, mode, sb_geom, nb_geom, approach, source, ground, par
     return stations, sections, deck_y, int(valid.sum()), int(anchors.sum()), float(intervals.max()), float(grade.max())
 
 
-def build(output, ground_folder):
+def build(output, ground_folder, master=MASTER):
     source_path, = SOURCE_MODELS.rglob("I364102062607063A0.gltf")
-    roads_path = MASTER / "regions/HK_E834_N816/roads_grid.json"
+    roads_path = master / "regions/HK_E834_N816/roads_grid.json"
     records = json.loads(roads_path.read_text(encoding="utf-8"))["roads"]
     by_way = Counter(row["osm_id"] for row in records)
     by_id = {row["osm_id"]: row for row in records}
@@ -555,13 +555,14 @@ def build(output, ground_folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ground", type=Path, default=GROUND)
+    parser.add_argument("--master", type=Path, default=MASTER)
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".waterloo_") as temporary:
         staged = Path(temporary) / "candidate"
         staged.mkdir()
-        build(staged, args.ground)
+        build(staged, args.ground, master=args.master)
         publish(staged, args.output)
 
 

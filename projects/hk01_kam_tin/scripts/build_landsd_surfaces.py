@@ -31,7 +31,7 @@ from verify_track import scan
 
 
 OUTPUT = ROOT / "gis/landsd_surfaces"
-SOURCE_COLLAR_M = 3200.
+SOURCE_COLLAR_M = 4500.
 
 
 class BoundaryGradeConflict(ValueError):
@@ -46,7 +46,7 @@ def road_transition_coverage(coverage, roads, terrain):
     collar = original.buffer(SOURCE_COLLAR_M)
     road_band = roads.buffer(3.)
     offsets = np.array([[1, 0], [-1, 0], [0, 1], [0, -1]])
-    for _ in range(120):
+    for _ in range(250):
         crossing = road_band.intersection(coverage.boundary)
         points = geo.get_coordinates(geo.segmentize(crossing, 1.))
         if not len(points):
@@ -59,7 +59,7 @@ def road_transition_coverage(coverage, roads, terrain):
         bad = points[grades > .28]
         if not len(bad):
             return coverage
-        coverage = geo.union_all([coverage, geo.union_all(geo.buffer(geo.points(bad), 45., quad_segs=4))],
+        coverage = geo.union_all([coverage, geo.union_all(geo.buffer(geo.points(bad), 15., quad_segs=4))],
                                  grid_size=.002)
         if not collar.covers(coverage):
             samples = bad[:10].round(2).tolist()
@@ -461,7 +461,7 @@ def build_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir=None
             break
         except BoundaryGradeConflict as error:
             print(f"Extending {len(error.points)} conflicting road-join anchors, pass {attempt + 1}", flush=True)
-            coverage = geo.union_all([coverage, geo.union_all(geo.buffer(geo.points(error.points), 45., quad_segs=4))],
+            coverage = geo.union_all([coverage, geo.union_all(geo.buffer(geo.points(error.points), 15., quad_segs=4))],
                                      grid_size=.002)
             coverage = road_transition_coverage(coverage, all_roads, terrain)
             if not source_coverage.buffer(SOURCE_COLLAR_M).covers(coverage):

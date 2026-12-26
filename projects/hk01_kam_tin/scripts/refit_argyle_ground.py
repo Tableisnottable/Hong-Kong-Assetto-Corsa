@@ -42,6 +42,11 @@ PMR_AREAS = (
 WATERLOO_AREAS = (
     (LineString([(836424., 820735.), (836428., 820835.), (836432., 820915.)]).buffer(16.), 20.),
 )
+# Refit Princess Margaret Rd (888280054) under Pui Ching Rd Bridge back to
+# native ground (~17.5 m) while keeping Pui Ching's east/west ramps untouched.
+PUI_CHING_AREAS = (
+    (LineString([(836422., 819802.), (836434., 819840.)]).buffer(11.), 10.),
+)
 
 
 def static_faces(node):
@@ -58,9 +63,10 @@ def source_terrain(path):
     return Elevations(np.concatenate(parts))
 
 
-def fit_road_grid(native, sheet, footprint):
+def fit_road_grid(native, sheet, footprint, master=MASTER):
     coverage = footprint.buffer(36.).intersection(sheet.buffer(-5.))
-    rows = json.loads(ROADS.read_text(encoding="utf-8"))["roads"]
+    roads_path = master / "regions/HK_E834_N816/roads_grid.json"
+    rows = json.loads(roads_path.read_text(encoding="utf-8"))["roads"]
     roads, lines, _ = surfaces(rows, coverage)
     clipped_lines = [(row, part, width) for row, line, width in lines
                      for part in geo.get_parts(line.intersection(coverage))
@@ -144,8 +150,9 @@ def refit_node(node, native, profile, roads, areas):
     return int(changed.sum())
 
 
-def review_ground(before, after):
-    rows = json.loads(ROADS.read_text(encoding="utf-8"))["roads"]
+def review_ground(before, after, master=MASTER):
+    roads_path = master / "regions/HK_E834_N816/roads_grid.json"
+    rows = json.loads(roads_path.read_text(encoding="utf-8"))["roads"]
     spots = json.loads(SPOT_HEIGHTS.read_text(encoding="utf-8"))["features"]
     reports = []
     for feature in spots:
@@ -167,13 +174,19 @@ def review_ground(before, after):
     return reports
 
 
-def build(source, output, *, full_approaches=False, include_pmr=False, include_waterloo=False):
+def build(source, output, *, full_approaches=False, include_pmr=False,
+          include_waterloo=False, include_pui_ching=False, master=MASTER):
     manifest = verify_manifest(source)
     prepared = json.loads((source / "prepared.json").read_text(encoding="utf-8"))
     if prepared["origin_epsg2326"] != ORIGIN.tolist():
         raise ValueError("Detailed surfaces use a different map origin")
     tile_index = json.loads((TILE.parents[1] / "prepared_sources.json").read_text(encoding="utf-8"))["tiles"]
-    sheets = (SHEET, "11-NW-15C") if (full_approaches or include_pmr or include_waterloo) else (SHEET,)
+    sheets = [SHEET]
+    if full_approaches or include_pmr or include_waterloo:
+        sheets.append("11-NW-15C")
+    if include_pui_ching:
+        sheets.append("11-NW-20C")
+    sheets = tuple(sheets)
     by_sheet = {row["sheet"]: row for row in tile_index}
     source_paths = [next((ROOT / by_sheet[name]["folder"]).glob("TERRAIN*/*/*.gltf")) for name in sheets]
     areas = FULL_AREAS if full_approaches else ((CORE, BLEND_M),)
@@ -181,6 +194,8 @@ def build(source, output, *, full_approaches=False, include_pmr=False, include_w
         areas = areas + PMR_AREAS
     if include_waterloo:
         areas = areas + WATERLOO_AREAS
+    if include_pui_ching:
+        areas = areas + PUI_CHING_AREAS
     footprint = geo.union_all([core.buffer(blend) for core, blend in areas])
     extent = geo.union_all([Polygon(by_sheet[name]["bounds_epsg2326"]) for name in sheets], grid_size=.002)
     if not extent.contains(footprint):
@@ -189,7 +204,7 @@ def build(source, output, *, full_approaches=False, include_pmr=False, include_w
     if not shape(prepared["replacement_mask_game_xz"]).contains(game_mask):
         raise ValueError("Ground correction crosses the detailed surface boundary")
     native = Elevations(np.concatenate([source_terrain(path).triangles for path in source_paths]))
-    profile, pavement = fit_road_grid(native, extent, footprint)
+    profile, pavement = fit_road_grid(native, extent, footprint, master=master)
     for name in manifest["files"]:
         if name not in {"prepared.json", "road_collision.npz", "argyle_ground_review.json"}:
             shutil.copy2(source / name, output / name)
@@ -197,7 +212,7 @@ def build(source, output, *, full_approaches=False, include_pmr=False, include_w
     base_hashes = {}
     for model_row in prepared["models"]:
         if (model_row["sheet"] not in sheets
-                and not ((full_approaches or include_pmr or include_waterloo)
+                and not ((full_approaches or include_pmr or include_waterloo or include_pui_ching)
                          and model_row["sheet"] == "transition_collar")):
             continue
         model_path = output / model_row["model"]
@@ -223,7 +238,7 @@ def build(source, output, *, full_approaches=False, include_pmr=False, include_w
     result = {"source_sheets": list(sheets), "corrected_vertices": changed,
               "source_terrain_sha256": {path.name: digest(path) for path in source_paths},
               "base_surface_sha256": base_hashes,
-              "lower_road_survey_checks": review_ground(before, roads)}
+              "lower_road_survey_checks": review_ground(before, roads, master=master)}
     save(output / "argyle_ground_review.json", result)
     save(output / "hk_full_manifest.json", {"track": "landsd_surfaces", "files": {
         path.name: digest(path) for path in output.iterdir() if path.is_file()}})
@@ -240,6 +255,9 @@ def main():
                         help="Also refit ground and lower roads beneath Princess Margaret Road Flyover")
     parser.add_argument("--include-waterloo", action="store_true",
                         help="Also refit ground and lower roads beneath Waterloo Road Flyover")
+    parser.add_argument("--include-pui-ching", action="store_true",
+                        help="Also refit PMR ground beneath Pui Ching Road Bridge")
+    parser.add_argument("--master", type=Path, default=MASTER)
     args = parser.parse_args()
     args.output = args.output or (FULL_OUTPUT if args.full_approaches else OUTPUT)
     if args.source.resolve() == args.output.resolve():
@@ -248,7 +266,8 @@ def main():
     with TemporaryDirectory(dir=args.output.parent, prefix=".argyle_ground_") as temporary:
         staged = Path(temporary)
         result = build(args.source, staged, full_approaches=args.full_approaches,
-                       include_pmr=args.include_pmr, include_waterloo=args.include_waterloo)
+                       include_pmr=args.include_pmr, include_waterloo=args.include_waterloo,
+                       include_pui_ching=args.include_pui_ching, master=args.master)
         publish(staged, args.output)
     print(json.dumps(result, indent=2))
 

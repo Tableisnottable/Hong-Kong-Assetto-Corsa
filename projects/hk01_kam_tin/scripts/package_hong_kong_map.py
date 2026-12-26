@@ -29,7 +29,7 @@ OUTPUT = ROOT / "release_hong_kong_map/content/tracks" / TRACK
 ORIGIN = np.array([828000., 822000.])
 FINISH_LIBRARY = ROOT / "source/finish_library"
 CONTROL_PREFIXES = ("AC_PIT_", "AC_START_", "AC_HOTLAP_START_", "AC_TIME_")
-VERSION = "0.3.1-single-map"
+VERSION = "0.4.0-single-map"
 MINIMAP_SIZE = 16384
 
 

@@ -283,6 +283,8 @@ def main():
     parser.add_argument("--cluster", action="append", help="Build specific cluster(s), e.g. cluster_01")
     parser.add_argument("--all-clusters", action="store_true",
                         help="Build separate VRAM-safe KN5 scenery models per connected tile cluster")
+    parser.add_argument("--cluster01-limit", type=int, default=2048)
+    parser.add_argument("--cluster01-veg-limit", type=int, default=2048)
     parser.add_argument("--blender", type=Path,
                         default=Path("C:/Program Files/Blender Foundation/Blender 5.1/blender.exe"))
     args = parser.parse_args()
@@ -297,7 +299,7 @@ def main():
             name = f"cluster_{idx:02d}"
             if name not in wanted:
                 continue
-            limit, veg_limit = (2048, 2048) if name == "cluster_01" else (1024, 512)
+            limit, veg_limit = (args.cluster01_limit, args.cluster01_veg_limit) if name == "cluster_01" else (1024, 512)
             entries.append(build_cluster_scenery(args.source, args.surfaces, args.output, args.blender,
                                                  name, tiles, limit, veg_limit, work_root, master=args.master))
         if not entries:

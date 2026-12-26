@@ -67,9 +67,9 @@ def wing_tai_mesh(sections, heights, stations):
     return triangle_mesh("1ROAD_WING_TAI_MAIN", vertices[faces.reshape(-1, 3)], "ASPHALT")
 
 
-def build(output, ground_folder):
+def build(output, ground_folder, master=MASTER):
     source_path, = SOURCE_MODELS.rglob(SOURCE_GLTF)
-    roads_path = MASTER / "regions/HK_E840_N810/roads_grid.json"
+    roads_path = master / "regions/HK_E840_N810/roads_grid.json"
     records = json.loads(roads_path.read_text(encoding="utf-8"))["roads"]
     by_way = Counter(row["osm_id"] for row in records)
     if by_way[WAY_ID] != 1:
@@ -183,13 +183,14 @@ def build(output, ground_folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ground", type=Path, default=GROUND)
+    parser.add_argument("--master", type=Path, default=MASTER)
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".wing_tai_") as temporary:
         staged = Path(temporary) / "candidate"
         staged.mkdir()
-        build(staged, args.ground)
+        build(staged, args.ground, master=args.master)
         publish(staged, args.output)
 
 
