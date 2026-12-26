@@ -9,6 +9,8 @@ import shutil
 
 import numpy as np
 from PIL import Image
+# Official LandsD infrastructure atlases can reach 32768x16384 (536.9 MP).
+Image.MAX_IMAGE_PIXELS = 600_000_000
 import shapely as geo
 from shapely.geometry import shape
 
@@ -177,6 +179,7 @@ def prepare(source, surfaces, output, *, selected_tiles=None, reference=None,
                 if key not in texture_cache:
                     if not texture.is_file():
                         with Image.open(part["image"]) as original:
+                            original.draft("RGB", (cat_limit, cat_limit))
                             image = original.convert("RGB")
                             image.thumbnail((cat_limit, cat_limit), Image.Resampling.LANCZOS)
                         dimensions = tuple(max(4, 2 ** int(np.floor(np.log2(v)))) for v in image.size)
@@ -232,7 +235,7 @@ def prepare(source, surfaces, output, *, selected_tiles=None, reference=None,
 def build_cluster_scenery(source, surfaces, output, blender, cluster_name, tiles,
                           texture_limit, veg_texture_limit, work_root):
     work_dir = work_root if cluster_name == "cluster_01" else work_root / cluster_name
-    reference = cluster_road_reference(surfaces, tiles)
+    reference = json.loads(json.dumps(cluster_road_reference(surfaces, tiles)))
     kn5_name = f"landsd_scenery_{cluster_name}.kn5"
     report_name = f"decimation_report_{cluster_name}.json"
     meta_path = output / f"scenery_{cluster_name}.json"

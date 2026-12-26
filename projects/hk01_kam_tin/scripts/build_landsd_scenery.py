@@ -32,7 +32,20 @@ def mesh_object(name, vertices, faces, uv, material, lodout, smooth=False):
     return obj
 
 
+def weld_positions(vertices, faces, uv, threshold=.001):
+    """Merge coincident vertex positions while preserving per-corner UVs."""
+    _, first_idx, inv = np.unique(
+        np.round(vertices / threshold).astype(np.int64),
+        axis=0, return_index=True, return_inverse=True)
+    welded_faces = inv[faces]
+    keep = ((welded_faces[:, 0] != welded_faces[:, 1])
+            & (welded_faces[:, 1] != welded_faces[:, 2])
+            & (welded_faces[:, 0] != welded_faces[:, 2]))
+    return vertices[first_idx], welded_faces[keep], uv[faces[keep].ravel()]
+
+
 def main():
+    import time
     args = sys.argv[sys.argv.index("--") + 1:]
     folder = Path(args[0])
     kn5_name = args[1] if len(args) > 1 else "landsd_kowloon_scenery.kn5"
@@ -58,18 +71,40 @@ def main():
             vertices, faces, uv = vertices[used], indices.reshape(-1, 3), uv[used]
         if not len(faces):
             continue
-        obj = mesh_object(row["name"], vertices, faces, uv, materials[row["material"]], row["lodout_m"])
+        t0 = time.time()
+        do_decimate = row["ratio"] < 1. and len(faces) > 300
+        if do_decimate:
+            vertices, faces, corner_uv = weld_positions(vertices, faces, uv, .001)
+            if not len(faces):
+                continue
+            mesh = bpy.data.meshes.new(row["name"])
+            mesh.vertices.add(len(vertices))
+            mesh.vertices.foreach_set("co", vertices.ravel())
+            mesh.loops.add(faces.size)
+            mesh.loops.foreach_set("vertex_index", faces.ravel())
+            mesh.polygons.add(len(faces))
+            mesh.polygons.foreach_set("loop_start", np.arange(0, faces.size, 3))
+            mesh.polygons.foreach_set("loop_total", np.full(len(faces), 3))
+            mesh.update()
+            mesh.uv_layers.new(name="UVMap").uv.foreach_set("vector", corner_uv.ravel())
+            mesh.materials.append(materials[row["material"]])
+            mesh.polygons.foreach_set("use_smooth", np.full(len(faces), False))
+            obj = bpy.data.objects.new(row["name"], mesh)
+            bpy.context.scene.collection.objects.link(obj)
+            obj["lodout"] = row["lodout_m"]
+        else:
+            obj = mesh_object(row["name"], vertices, faces, uv, materials[row["material"]], row["lodout_m"])
         obj["cast_shadows"] = row["category"] != "WATERBODY"
         bpy.context.view_layer.objects.active = obj
         obj.select_set(True)
-        if row["ratio"] < 1. and len(faces) > 300:
-            weld = obj.modifiers.new("Weld_source_positions", "WELD")
-            weld.merge_threshold = .001
-            bpy.ops.object.modifier_apply(modifier=weld.name)
+        if do_decimate and len(faces) > 3:
             decimate = obj.modifiers.new("Scenery_budget", "DECIMATE")
             decimate.ratio = row["ratio"]
             decimate.use_collapse_triangulate = True
             bpy.ops.object.modifier_apply(modifier=decimate.name)
+        dt = time.time() - t0
+        if dt > 2.:
+            print(f"Slow batch {row['name']}: faces={len(faces)} took {dt:.1f}s", flush=True)
         obj.select_set(False)
         obj.data.polygons.foreach_set("use_smooth", np.full(len(obj.data.polygons), row["category"] == "VEGETATION(TB)"))
         obj.data.calc_loop_triangles()

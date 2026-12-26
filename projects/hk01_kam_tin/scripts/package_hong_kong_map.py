@@ -476,9 +476,9 @@ def build(rows, output, official_folder=None, photographed_surfaces=False, surfa
     if detailed:
         version += "-landsd-surfaces"
     if flyovers:
-        version += "-kowloon-flyovers" if len(flyovers) > 1 else "-argyle-flyover"
+        version += f"-{len(flyovers)}flyovers" if len(flyovers) > 1 else "-argyle-flyover"
     if scenery:
-        version += "-scenery"
+        version += f"-scenery{len(scenery['entries'])}" if scenery["multi_cluster"] else "-scenery"
     save(output / "ui/ui_track.json", {
         "name": "Hong Kong 1:1 - Full Territory", "country": "Hong Kong", "city": "Hong Kong",
         "run": "Free roam", "tags": ["Hong Kong", "freeroam", "practice"], "pitboxes": "1",
@@ -489,10 +489,10 @@ def build(rows, output, official_folder=None, photographed_surfaces=False, surfa
         + ("Photographed asphalt and ground textures. " if photographed_surfaces else "") +
         (f"Includes {official['official_buildings']} native LandsD building models in selected areas, "
          f"{official.get('textured_buildings', 0)} with source façades. " if official else "") +
-        ("Photographed LandsD terrain and terrain-fitted road collision in the Kowloon source tiles. " if detailed else "") +
-        (f"Includes {len(flyovers)} surveyed Kowloon flyover twin-deck model(s). " if flyovers else "") +
-        ("Native textured vegetation, infrastructure and roadside scenery in the Kowloon tiles. " if scenery else "") +
-        "Bridge decks, tunnels, detailed scenery and complete route connectivity require further authoring.",
+        (f"Photographed LandsD terrain and terrain-fitted road collision across {len(detailed['models'])} surface models. " if detailed else "") +
+        (f"Includes {len(flyovers)} surveyed flyover model(s). " if flyovers else "") +
+        (f"Native textured vegetation, infrastructure and roadside scenery across {len(scenery['entries'])} cluster model(s). " if scenery else "") +
+        "Remaining bridge decks, tunnels, detailed scenery and complete route connectivity require further authoring.",
     })
     report = {"track": TRACK, "version": version, "region_count": len(rows),
               "road_line_km_rounded_from_region_metadata": round(km, 1),

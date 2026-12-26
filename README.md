@@ -7,14 +7,13 @@ and 31 route records for future authoring.
 
 The **Lands Department 3D Visualisation Map** is the accepted scenery baseline.
 All 23 downloaded Hong Kong sheets across 9 connected clusters now use
-photographed LandsD ground and terrain-fitted at-grade road collision
-(1,326,904 road triangles across 31 surface models), including the five-sheet
-Kowloon starting area with textured façades, 1,134 alpha-cut roadside trees
-and three surveyed Kowloon flyovers (8 decks total: Argyle Street Flyover,
-Princess Margaret Road Flyover and the four-deck Waterloo Road Flyover with
-both central SB ramps). Textured LandsD building models cover ten local
-regions (8,987 official models, 4,591 textured). Roadside scenery outside
-Kowloon (`cluster_02`–`cluster_09`) is building in parallel.
+photographed LandsD ground, terrain-fitted at-grade road collision
+(1,326,904 road triangles across 31 surface models) and VRAM-safe LandsD
+roadside scenery (`16,825,806` triangles, `21,856` mesh nodes, `2.15 GB`
+total GPU texture payload), plus four surveyed flyovers (9 decks total:
+Argyle Street, Princess Margaret Road, four-deck Waterloo Road, and Chai Wan
+Wing Tai Road). Textured LandsD building models cover ten local regions
+(8,987 official models, 4,591 textured).
 [LandsD baseline and build instructions](projects/hk01_kam_tin/LANDSD_BASELINE.md)
 
 ## Build and drive / 安裝及試玩
@@ -31,21 +30,22 @@ Kowloon (`cluster_02`–`cluster_09`) is building in parallel.
    in Kowloon.
 
 The 55 regional road and ground models use photographed, mipmapped asphalt
-and terrain textures at their source physical scales. The December 26 100-model development installation (30,257,901 triangles,
-8.39 GB) adds all three parapet/guardrail-aligned Kowloon flyovers —
-Argyle Street Flyover (`argyle_flyover_road_candidate.kn5`), Princess Margaret
-Road Flyover (`pmr_flyover_road_candidate.kn5`) and the four-deck Waterloo
-Road Flyover (`waterloo_flyover_road_candidate.kn5`, restoring Prince Edward
-Road West and Boundary Street clearance to 7.51–8.08 m) — matching
-terrain-clearance 23-tile surfaces, upward-overlap-cleared Kowloon scenery,
-box-projected window façades on fallback buildings and the 16,384 × 16,384
-minimap (3.66 m/px). Remaining flyovers, tunnels, conditional-tag public
-roads (`4,605` ways / `463.8 km` queued for review), detailed roadside scenery
-outside Kowloon and verified driving-test routes still need authoring. The
-installed track manifest, `models.ini`, 16K minimap and KN5 geometry scans
-pass offline. Actual driving, in-game visual comparison and performance
-benchmarking remain open.
-[Kowloon flyover builds and checks](projects/hk01_kam_tin/STREET_DETAIL.md#argyle-street-flyover)
+and terrain textures at their source physical scales. The December 26 **109-model** development installation (41,750,129 triangles,
+10.37 GB KN5 data) installs all 9 VRAM-safe LandsD scenery clusters covering
+all 23 downloaded Hong Kong sheets (`2.15 GB` scenery texture payload) and all
+four parapet/guardrail-aligned flyovers (9 decks total): Argyle Street
+(`argyle_flyover_road_candidate.kn5`), Princess Margaret Road
+(`pmr_flyover_road_candidate.kn5`), four-deck Waterloo Road
+(`waterloo_flyover_road_candidate.kn5`, 7.51–8.08 m clearance over Prince
+Edward Road West and Boundary Street) and Chai Wan Wing Tai Road
+(`wing_tai_flyover_road_candidate.kn5`, 7.49 m interior clearance). Matching
+terrain-clearance 23-tile surfaces, overlap-cleared `cluster_01`/`cluster_03`
+scenery, box-projected window façades on fallback buildings and the
+16,384 × 16,384 minimap (3.66 m/px) are included. Remaining flyovers, tunnels,
+conditional-tag public road recovery (`5,613` ways / `559.6 km` audited for
+`v0.4`) and verified driving-test routes still need authoring. Actual driving,
+in-game visual comparison and RTX 4060 Laptop FPS benchmarking remain open.
+[Flyover builds and checks](projects/hk01_kam_tin/STREET_DETAIL.md#argyle-street-flyover)
 
 An optional Lands Department building pass replaces matching blockout
 buildings with official 3D geometry in the ten locally covered regions. It
