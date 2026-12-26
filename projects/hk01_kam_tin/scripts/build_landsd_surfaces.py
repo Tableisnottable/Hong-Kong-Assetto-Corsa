@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import struct
 from tempfile import TemporaryDirectory
+import time
 
 import numpy as np
 from PIL import Image
@@ -357,18 +358,25 @@ def save_cluster_checkpoint(output, checkpoint_dir, *, cluster_name, sheet, tile
         save(staging / "hk_full_manifest.json", {"track": cluster_name, "files": {
             p.relative_to(staging).as_posix(): digest(p) for p in sorted(staging.rglob("*")) if p.is_file()}})
     backup = checkpoint_dir / f".{cluster_name}_previous"
-    if backup.exists():
-        shutil.rmtree(backup)
-    if snapshot.exists():
-        snapshot.rename(backup)
-    try:
-        staging.rename(snapshot)
-    except Exception:
-        if backup.exists():
-            backup.rename(snapshot)
-        raise
-    if backup.exists():
-        shutil.rmtree(backup)
+    for attempt in range(8):
+        try:
+            if backup.exists():
+                shutil.rmtree(backup)
+            if snapshot.exists():
+                snapshot.rename(backup)
+            try:
+                staging.rename(snapshot)
+            except Exception:
+                if backup.exists() and not snapshot.exists():
+                    backup.rename(snapshot)
+                raise
+            if backup.exists():
+                shutil.rmtree(backup)
+            break
+        except PermissionError:
+            if attempt == 7:
+                raise
+            time.sleep(.5 * (attempt + 1))
 
 
 def reuse_checkpoint_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir):
