@@ -146,6 +146,17 @@ Clearing `I364102062607063A0_3_` and `_4_` upward faces from
 photogrammetry; only a `1.64 m²` outer north kerb/sign patch
 (`I364102062607063A0_7_84_-10`) and sub-millimetre edge slivers remain.
 
+## Wing Tai Road Flyover (Chai Wan)
+
+Wing Tai Road Flyover (`I429821409606063A0`, `11-SE-19B`, OSM `73380026`,
+`build_wing_tai_flyover.py`) adds a 167.71 m, 6.4 m single-deck flyover
+(max grade 16.29%, joins 10.4 mm / 9.5 mm, 880 collision probes OK). Refitting
+the central viaduct span via `refit_cluster_ground.py --preset wing_tai`
+(`16,786` vertices corrected, `7` terrain faces cleared in `11-SE-19B`) lifts
+interior lower-road headroom from `1.832 m` to `7.492 m` (up to `7.851 m` over
+way `243675325`). Packaging waits for the active `cluster_02`–`09` scenery
+build so `cluster_03` deck overlaps can be cleared in the same pass.
+
 ## Rebuild the local review
 
 Run from the repository root after preparing the

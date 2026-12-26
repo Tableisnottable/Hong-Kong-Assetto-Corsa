@@ -145,9 +145,10 @@ def load_decks(folders):
     return Deck(np.concatenate(triangles).astype(float))
 
 
-def build(source, candidates, output):
+def build(source, candidates, output, sheets=None):
     if isinstance(candidates, Path):
         candidates = [candidates]
+    target_sheets = set(sheets) if sheets else {SHEET, "11-NW-15C", "transition_collar"}
     manifest = verify_manifest(source)
     deck = load_decks(candidates)
     prepared = json.loads((source / "prepared.json").read_text(encoding="utf-8"))
@@ -158,7 +159,7 @@ def build(source, candidates, output):
             shutil.copy2(source / name, output / name)
     changes = {}
     for row in prepared["models"]:
-        if row["sheet"] not in {SHEET, "11-NW-15C", "transition_collar"}:
+        if row["sheet"] not in target_sheets:
             continue
         path = output / row["model"]
         changed = clear_model(path, deck)
@@ -194,6 +195,8 @@ def main():
     parser.add_argument("--source", type=Path, default=FULL_OUTPUT)
     parser.add_argument("--candidate", action="append", type=Path,
                         help="Flyover candidate folder(s). Repeat to clear terrain under multiple decks.")
+    parser.add_argument("--sheet", action="append",
+                        help="Sheet name(s) to clear (default: 11-NW-20A, 11-NW-15C, transition_collar).")
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
     candidates = args.candidate or [CANDIDATE]
@@ -202,7 +205,7 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".argyle_clearance_") as temporary:
         staged = Path(temporary)
-        result = build(args.source, candidates, staged)
+        result = build(args.source, candidates, staged, sheets=args.sheet)
         publish(staged, args.output)
     print(json.dumps(result, indent=2))
 
