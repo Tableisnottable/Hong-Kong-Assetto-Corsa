@@ -20,11 +20,13 @@ def wheel_corridor(candidate):
     deck = load_deck(candidate)
     strips = []
     with np.load(candidate / "clearance_probes.npz") as data:
-        for direction in ("westbound", "eastbound"):
-            xy = (data[f"{direction}_xy_epsg2326"] - ORIGIN) * [1., -1.]
+        for key in sorted(data.files):
+            if not key.endswith("_xy_epsg2326"):
+                continue
+            xy = (data[key] - ORIGIN) * [1., -1.]
             left, right = xy[:, 0], xy[:, -1]
             strips.append(geo.polygons(np.stack((left[:-1], right[:-1], right[1:], left[1:]), axis=1)))
-    polygon = geo.union_all(np.concatenate(strips))
+    polygon = geo.union_all(geo.make_valid(np.concatenate(strips)), grid_size=.001)
     attributes = np.pad(deck.triangles, ((0, 0), (0, 0), (0, 5)))
     triangles = clip_attributes(attributes, polygon, inside=True)[:, :, :3]
     return Deck(triangles[geo.area(geo.polygons(triangles[:, :, [0, 2]])) > 1e-8])

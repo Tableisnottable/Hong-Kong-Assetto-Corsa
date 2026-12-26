@@ -6,12 +6,14 @@ mapped at-grade road lines. The project also tracks 13 driving-test centres
 and 31 route records for future authoring.
 
 The **Lands Department 3D Visualisation Map** is the accepted scenery baseline.
-Four adjoining Kowloon sheets around the starting area use textured LandsD
-façades and roofs, photographed ground and terrain-fitted road collision.
-Textured LandsD building models now cover ten local regions, with source
-building detail across 22 downloaded map sheets. The surrounding road and
-terrain replacement still covers only the four Kowloon sheets and their join.
-Roadside trees and other LandsD scenery are built for that detailed road area.
+All 23 downloaded Hong Kong sheets across 9 connected clusters now use
+photographed LandsD ground and terrain-fitted at-grade road collision
+(1,326,906 road triangles across 31 surface models), including the five-sheet
+Kowloon starting area with textured façades, 1,134 alpha-cut roadside trees
+and a three-level interchange (Argyle Street Flyover and Princess Margaret
+Road Flyover). Textured LandsD building models cover ten local regions (8,987
+official models, 4,591 textured). Roadside scenery outside Kowloon
+(`cluster_02`–`cluster_09`) is queued next.
 [LandsD baseline and build instructions](projects/hk01_kam_tin/LANDSD_BASELINE.md)
 
 ## Build and drive / 安裝及試玩
