@@ -25,7 +25,7 @@ from verify_track import scan
 OUTPUT = ROOT / "gis/argyle_flyover/parapet_aligned_scenery"
 
 
-def clip_node_upward_overlaps(node, deck, hit_faces, height_margin_m=.02):
+def clip_node_upward_overlaps(node, deck, hit_faces, height_margin_m=.02, max_height_m=None):
     """Remove only the deck-overlapping parts of upward INFRASTRUCTURE_TB faces."""
     faces = static_faces(node)
     attributes = node.vertices[faces, :8].astype(float)
@@ -57,7 +57,11 @@ def clip_node_upward_overlaps(node, deck, hit_faces, height_margin_m=.02):
             weights = np.linalg.solve(edges, (pts - g_a).T).T
             face_y = tri[0, 1] + weights[:, 0] * (tri[1, 1] - tri[0, 1]) + weights[:, 1] * (tri[2, 1] - tri[0, 1])
             deck_y = deck.elevations(deck_id, pts)
-            if (face_y > deck_y - height_margin_m).any():
+            above = face_y - deck_y
+            in_band = above > -height_margin_m
+            if max_height_m is not None:
+                in_band &= above <= max_height_m
+            if in_band.any():
                 cuts[face_id].append(deck_id)
 
     if not cuts:
@@ -100,7 +104,8 @@ def clip_node_upward_overlaps(node, deck, hit_faces, height_margin_m=.02):
     return new_nodes, clipped_faces, dropped_area
 
 
-def clear_scenery(source_dir, candidate_dirs, output_dir, *, model_name=None, upward_prefixes=()):
+def clear_scenery(source_dir, candidate_dirs, output_dir, *, model_name=None, upward_prefixes=(),
+                  max_height_m=None):
     if isinstance(candidate_dirs, Path):
         candidate_dirs = [candidate_dirs]
     verify_manifest(source_dir)
@@ -125,7 +130,8 @@ def clear_scenery(source_dir, candidate_dirs, output_dir, *, model_name=None, up
     changes = {}
     for node in model.root.children:
         if node.name in by_node:
-            replacements, count, area = clip_node_upward_overlaps(node, deck, by_node[node.name])
+            replacements, count, area = clip_node_upward_overlaps(
+                node, deck, by_node[node.name], max_height_m=max_height_m)
             if count:
                 new_children.extend(replacements)
                 changes[node.name] = {"clipped_faces": count, "removed_area_m2": round(area, 4)}
@@ -171,6 +177,7 @@ def clear_scenery(source_dir, candidate_dirs, output_dir, *, model_name=None, up
         "model": model_name,
         "deck_manifest_sha256s": {d.name: digest(d / "hk_full_manifest.json") for d in candidate_dirs},
         "upward_prefixes": list(allowed),
+        "max_height_m": max_height_m,
         "changed_nodes": changes,
         "remaining_wheel_corridor_faces": sum(len(r["faces"]) for r in remaining_wheel),
         "remaining_wheel_corridor_upward_faces": sum(r["upward_faces"] for r in remaining_wheel),
@@ -194,6 +201,8 @@ def main():
     parser.add_argument("--model-name", help="Specific KN5 inside a multi-cluster scenery folder")
     parser.add_argument("--upward-prefix", action="append", default=[],
                         help="Additional node-name substring whose upward faces overlap a flyover deck")
+    parser.add_argument("--max-height", type=float, default=None,
+                        help="Optional maximum height (m) above deck to clip (preserves parapet tops/gantries)")
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
     candidates = args.candidate or [CANDIDATE]
@@ -203,7 +212,8 @@ def main():
     with TemporaryDirectory(dir=args.output.parent, prefix=".argyle_scenery_") as temporary:
         staged = Path(temporary) / "scenery"
         result = clear_scenery(args.source, candidates, staged,
-                               model_name=args.model_name, upward_prefixes=args.upward_prefix)
+                               model_name=args.model_name, upward_prefixes=args.upward_prefix,
+                               max_height_m=args.max_height)
         publish(staged, args.output)
     print(json.dumps(result, indent=2))
 

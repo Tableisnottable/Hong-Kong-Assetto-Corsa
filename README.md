@@ -1,6 +1,6 @@
 # 香港 1:1 Assetto Corsa 地圖
 
-Hong Kong at **1:1 scale** in Assetto Corsa. The `v0.4.1` development build
+Hong Kong at **1:1 scale** in Assetto Corsa. The `v0.4.2` development build
 combines 55 regional models in one free-roam Practice track, with **4,911.6 km**
 of mapped at-grade road lines (recovering `+262.7 km` of public Hong Kong
 arterials and conditional-access roads via paren-aware `access_rules.py`). The
@@ -8,20 +8,20 @@ project also tracks 13 driving-test centres and 31 route records for future
 authoring.
 
 The **Lands Department 3D Visualisation Map** is the accepted scenery baseline.
-All **30 downloaded Hong Kong sheets across 9 connected clusters** (now
-including Mong Kok `11-NW-19B`, Yau Ma Tei `11-NW-19D`, Hung Hom West/East
-`11-NW-25A`/`25B`, Ma Tau Kok/Kai Tak Tunnel south portal `11-NE-16A`/`16C`,
-and Hung Hom waterfront `11-NE-21A` merged into the 12-sheet Kowloon Core
+All **33 downloaded Hong Kong sheets across 9 connected clusters** (now
+including Tsuen Wan sheets `6-SE-20A`/`20B`/`20C` merged into the 7-sheet
+Tsuen Wan—Kwai Chung `cluster_07`, alongside the 12-sheet Kowloon Core
 `cluster_01`) use photographed LandsD ground, terrain-fitted at-grade road
-collision (`1,391,165` road triangles across `38` surface models; transition
-collar area tightened `7.1×` to `0.68 km²`), and VRAM-safe LandsD roadside
-scenery (`23,325,947` triangles, `31,764` mesh nodes, **`1.51 GB`** total GPU
-texture payload — down `30%` from `2.15 GB`), plus **six verified flyovers
-(13 decks total)**: Argyle Street, Princess Margaret Road, four-deck Waterloo
-Road, Chai Wan Wing Tai Road, **East Kowloon Corridor (`2,186 m`)**, and
-**Fat Kwong Street Flyover (`812 m`)**. Textured LandsD building models cover
-ten local regions (**`11,899`** official models, **`8,116`** textured,
-**`6,114`** OSM footprints replaced).
+collision (`1,496,411` road triangles across `41` surface models; transition
+collar area `0.69 km²` / `691,561 m²`), and VRAM-safe LandsD roadside scenery
+(`23,817,601` triangles, `33,093` mesh nodes, **`1.57 GB`** total GPU texture
+payload — down `27%` from `v0.3.1`'s `2.15 GB`), plus **seven verified
+flyovers (15 decks total)**: Argyle Street, Princess Margaret Road, four-deck
+Waterloo Road, Chai Wan Wing Tai Road, East Kowloon Corridor (`2,186 m`), Fat
+Kwong Street Flyover (`812 m`), and **Route 5 Tsuen Wan Road Viaduct
+(`4,365 m`)**. Textured LandsD building models cover ten local regions
+(**`12,323`** official models, **`8,540`** textured, **`6,397`** OSM
+footprints replaced, `6,292,656` official triangles).
 [LandsD baseline and build instructions](projects/hk01_kam_tin/LANDSD_BASELINE.md)
 
 ## Build and drive / 安裝及試玩
@@ -38,28 +38,33 @@ ten local regions (**`11,899`** official models, **`8,116`** textured,
    in Kowloon.
 
 The 55 regional road and ground models use photographed, mipmapped asphalt
-and terrain textures at their source physical scales. The December 27 **`v0.4.1`
-118-model** development installation (`51,218,606` triangles, `14.21 GB` KN5
-data) installs all 9 VRAM-safe LandsD scenery clusters covering all **30**
-downloaded Hong Kong sheets (`1.51 GB` scenery texture payload, `cluster_01`
-capped at `1024/512` for RTX 4060 8 GB headroom) and **six verified
-parapet/guardrail-aligned flyovers (13 decks total)**: Argyle Street
+and terrain textures at their source physical scales. The December 27 **`v0.4.2`
+122-model** development installation (`52,022,567` triangles, `14.53 GB` KN5
+data) installs all 9 VRAM-safe LandsD scenery clusters covering all **33**
+downloaded Hong Kong sheets (`1.57 GB` scenery texture payload, `cluster_01`
+capped at `1024/512` for RTX 4060 8 GB headroom) and **seven verified
+parapet/guardrail-aligned flyovers (15 decks total)**: Argyle Street
 (`argyle_flyover_road_candidate.kn5`), Princess Margaret Road
 (`pmr_flyover_road_candidate.kn5`), four-deck Waterloo Road
 (`waterloo_flyover_road_candidate.kn5`, 7.51–8.08 m clearance over Prince
 Edward Road West and Boundary Street), Chai Wan Wing Tai Road
-(`wing_tai_flyover_road_candidate.kn5`, 7.49 m interior clearance), **East
+(`wing_tai_flyover_road_candidate.kn5`, 7.49 m interior clearance), East
 Kowloon Corridor (`ekc_flyover_road_candidate.kn5`, `2,186 m`, 6.82–7.44 m
-clearance)** and **Fat Kwong Street Flyover
-(`fat_kwong_flyover_road_candidate.kn5`, `812 m`, 7.88 m eastbound / >5.0 m
-main-span westbound clearance)**. Matching terrain-clearance 30-tile surfaces
-(`251,974` refitted vertices), overlap-cleared `cluster_01`/`cluster_03`
-scenery, box-projected window façades on fallback buildings and the
-16,384 × 16,384 minimap (3.66 m/px) are included. Pui Ching Road Bridge
-(`build_pui_ching_flyover.py`) is built locally as a staging candidate pending
-Sheung Hing Street ground refitting. Remaining flyovers, tunnels and verified
-driving-test routes still need authoring. Actual driving, in-game visual
-comparison and RTX 4060 Laptop FPS benchmarking remain open.
+clearance), Fat Kwong Street Flyover (`fat_kwong_flyover_road_candidate.kn5`,
+`812 m`, 7.88 m eastbound / >5.0 m main-span westbound clearance) and **Route 5
+Tsuen Wan Road Viaduct (`tsuen_wan_rd_flyover_road_candidate.kn5`, eastbound
+`2,184.34 m` / westbound `2,180.28 m` = `4,364.6 m`, max grade `5.61% / 8.03%`,
+joins `3.2–14.4 mm`, `22,608` triangles)**. Matching terrain-clearance 33-tile
+surfaces (`251,974` refitted vertices), overlap-cleared
+`cluster_01`/`cluster_03`/`cluster_07` scenery (`15,820 m²` flush deck plates
+removed from `cluster_07` with `--max-height 0.35` preserving parapet tops),
+box-projected window façades on fallback buildings and the 16,384 × 16,384
+minimap (3.66 m/px) are included. Pui Ching Road Bridge
+(`build_pui_ching_flyover.py`) passed dual-carriageway PMR ground-refit
+dry-runs (`both_buf14_b10`, `4,279` vertices) and is queued for `v0.4.3`.
+Remaining flyovers, tunnels and verified driving-test routes still need
+authoring. Actual driving, in-game visual comparison and RTX 4060 Laptop FPS
+benchmarking remain open.
 [Flyover builds and checks](projects/hk01_kam_tin/STREET_DETAIL.md#argyle-street-flyover)
 
 An optional Lands Department building pass replaces matching blockout
