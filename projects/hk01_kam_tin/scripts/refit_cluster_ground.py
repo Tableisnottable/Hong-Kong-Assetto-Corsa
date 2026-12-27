@@ -30,23 +30,21 @@ PRESETS = {
         ),
     },
     "ekc_chatham": {
-        "sheets": ("11-NW-20D", "11-NW-25B"),
+        "sheets": ("11-NW-20B", "11-NW-20D", "11-NW-25B", "11-NE-16A", "11-NE-16C"),
         "roads_rel": "regions/HK_E834_N816/roads_grid.json",
-        # Refit Chatham Rd North / ground corridors beneath the elevated EKC span
-        # (225231463 / 45241820), staying strictly inside 11-NW-20D + 11-NW-25B
-        # with a 45 m blend so the 10 m DSM-to-native step stays below 20 degrees.
+        # Refit Chatham Rd North / Ma Tau Wai Rd / San Shan Rd corridors beneath
+        # the full elevated EKC span across Kowloon City / To Kwa Wan / Ma Tau Kok.
         "areas": (
-            (LineString([(837250., 819300.), (837355., 819535.), (837430., 819725.)]).buffer(20.), 45.),
+            (LineString([(837190., 819165.), (837250., 819300.), (837355., 819535.), (837465., 819800.), (837555., 819995.)]).buffer(20.), 45.),
         ),
     },
     "fat_kwong": {
-        "sheets": ("11-NW-25B",),
+        "sheets": ("11-NW-25B", "11-NE-21A"),
         "roads_rel": "regions/HK_E834_N816/roads_grid.json",
-        # Refit Hung Hom ground roads beneath Fat Kwong St Flyover
-        # (1518755736 / 1518755737) with a 42 m blend so the ~10 m DSM step
-        # stays below 20 degrees inside 11-NW-25B.
+        # Refit Hung Hom ground roads (incl. Man Yue St) beneath Fat Kwong St Flyover
+        # across 11-NW-25B and 11-NE-21A where 5 m DTM rises ~10 m above native ground.
         "areas": (
-            (LineString([(837280., 818886.), (837355., 818877.), (837435., 818871.)]).buffer(18.), 42.),
+            (LineString([(837270., 818886.), (837355., 818877.), (837495., 818876.)]).buffer(18.), 42.),
         ),
     },
 }
