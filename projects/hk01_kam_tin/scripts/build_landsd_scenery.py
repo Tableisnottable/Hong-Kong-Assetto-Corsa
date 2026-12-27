@@ -9,7 +9,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from kn5_test_writer import export
+from kn5_test_writer import export_arrays, mesh_arrays
 from authored_vegetation import tree_variant
 
 
@@ -57,7 +57,7 @@ def main():
     for row in prepared["materials"]:
         material = bpy.data.materials.new(row["name"])
         materials[row["name"]] = material
-    objects, records = [], []
+    meshes_out, records = [], []
     counts = Counter()
     trees = json.loads((folder / "authored_trees.json").read_text(encoding="utf-8"))
     with np.load(folder / "roadside_vegetation_faces.npz") as data:
@@ -91,26 +91,34 @@ def main():
             mesh.polygons.foreach_set("use_smooth", np.full(len(faces), False))
             obj = bpy.data.objects.new(row["name"], mesh)
             bpy.context.scene.collection.objects.link(obj)
-            obj["lodout"] = row["lodout_m"]
+            bpy.context.view_layer.objects.active = obj
+            obj.select_set(True)
+            if len(faces) > 3:
+                decimate = obj.modifiers.new("Scenery_budget", "DECIMATE")
+                decimate.ratio = row["ratio"]
+                decimate.use_collapse_triangulate = True
+                bpy.ops.object.modifier_apply(modifier=decimate.name)
+            obj.data.polygons.foreach_set("use_smooth", np.full(len(obj.data.polygons), row["category"] == "VEGETATION(TB)"))
+            attr, tris = mesh_arrays(obj)
+            # Remove the temporary object immediately so Blender's depsgraph stays O(1)
+            # instead of rebuilding all prior batches on every modifier_apply().
+            data_ref = obj.data
+            bpy.data.objects.remove(obj, do_unlink=True)
+            bpy.data.meshes.remove(data_ref)
         else:
-            obj = mesh_object(row["name"], vertices, faces, uv, materials[row["material"]], row["lodout_m"])
-        obj["cast_shadows"] = row["category"] != "WATERBODY"
-        bpy.context.view_layer.objects.active = obj
-        obj.select_set(True)
-        if do_decimate and len(faces) > 3:
-            decimate = obj.modifiers.new("Scenery_budget", "DECIMATE")
-            decimate.ratio = row["ratio"]
-            decimate.use_collapse_triangulate = True
-            bpy.ops.object.modifier_apply(modifier=decimate.name)
+            obj = mesh_object(row["name"], vertices, faces, uv, materials[row["material"]], row["lodout_m"],
+                              smooth=row["category"] == "VEGETATION(TB)")
+            attr, tris = mesh_arrays(obj)
+            data_ref = obj.data
+            bpy.data.objects.remove(obj, do_unlink=True)
+            bpy.data.meshes.remove(data_ref)
         dt = time.time() - t0
         if dt > 2.:
             print(f"Slow batch {row['name']}: faces={len(faces)} took {dt:.1f}s", flush=True)
-        obj.select_set(False)
-        obj.data.polygons.foreach_set("use_smooth", np.full(len(obj.data.polygons), row["category"] == "VEGETATION(TB)"))
-        obj.data.calc_loop_triangles()
-        count = len(obj.data.loop_triangles)
+        count = len(tris)
         counts[row["category"]] += count
-        objects.append(obj)
+        meshes_out.append((row["name"], attr, tris, row["material"],
+                           row["category"] != "WATERBODY", True, float(row["lodout_m"])))
         records.append({"name": row["name"], "triangles": count, "source_triangles": row["source_triangles"]})
         if len(records) % 50 == 0:
             print(f"Built {len(records)}/{len(prepared['meshes'])} scenery batches", flush=True)
@@ -136,18 +144,23 @@ def main():
         materials[name] = bpy.data.materials.new(name)
         prepared["materials"].append({"name": name, "texture": "textures/"+texture})
     for (x, y, kind), batch in sorted(batches.items()):
+        mat_name = "HK_AUTHORED_"+kind
         obj = mesh_object(f"HK_TREES_{kind}_{x}_{y}", np.vstack(batch[0]), np.vstack(batch[1]),
-                          np.vstack(batch[2]), materials["HK_AUTHORED_"+kind], 700., kind == "BARK")
-        objects.append(obj)
+                          np.vstack(batch[2]), materials[mat_name], 700., kind == "BARK")
+        attr, tris = mesh_arrays(obj)
+        data_ref = obj.data
+        bpy.data.objects.remove(obj, do_unlink=True)
+        bpy.data.meshes.remove(data_ref)
+        meshes_out.append((f"HK_TREES_{kind}_{x}_{y}", attr, tris, mat_name, True, True, 700.))
         counts["AUTHORED_"+kind] += sum(len(f) for f in batch[1])
-    used_materials = {obj.data.materials[0].name for obj in objects}
+    used_materials = {row[3] for row in meshes_out}
     texture_rows = [(row["name"], Path(row["texture"]).name) for row in prepared["materials"]
                     if row["name"] in used_materials]
     textures = [(Path(row["texture"]).name, folder / row["texture"]) for row in prepared["materials"]
                 if row["name"] in used_materials]
     settings = {name: {"ambient": .35, "diffuse": .65, "specular": .01} for name in materials}
     settings["HK_AUTHORED_FOLIAGE"].update(shader="ksPerPixelAT", alpha_ref=.45, ambient=.45, diffuse=.55)
-    result = export(folder / kn5_name, objects, texture_rows, textures, [], settings)
+    result = export_arrays(folder / kn5_name, meshes_out, texture_rows, textures, [], settings)
     (folder / report_name).write_text(json.dumps({"categories": dict(counts), "meshes": records,
                                                   "authored_trees": len(trees["locations"]),
                                                   "roadside_band_m": trees["roadside_band_m"],
