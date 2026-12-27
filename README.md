@@ -1,6 +1,6 @@
 # 香港 1:1 Assetto Corsa 地圖
 
-Hong Kong at **1:1 scale** in Assetto Corsa. The `v0.4.2` development build
+Hong Kong at **1:1 scale** in Assetto Corsa. The `v0.4.3` development build
 combines 55 regional models in one free-roam Practice track, with **4,911.6 km**
 of mapped at-grade road lines (recovering `+262.7 km` of public Hong Kong
 arterials and conditional-access roads via paren-aware `access_rules.py`). The
@@ -8,18 +8,18 @@ project also tracks 13 driving-test centres and 31 route records for future
 authoring.
 
 The **Lands Department 3D Visualisation Map** is the accepted scenery baseline.
-All **33 downloaded Hong Kong sheets across 9 connected clusters** (now
-including Tsuen Wan sheets `6-SE-20A`/`20B`/`20C` merged into the 7-sheet
-Tsuen Wan—Kwai Chung `cluster_07`, alongside the 12-sheet Kowloon Core
-`cluster_01`) use photographed LandsD ground, terrain-fitted at-grade road
-collision (`1,496,411` road triangles across `41` surface models; transition
-collar area `0.69 km²` / `691,561 m²`), and VRAM-safe LandsD roadside scenery
-(`23,817,601` triangles, `33,093` mesh nodes, **`1.57 GB`** total GPU texture
-payload — down `27%` from `v0.3.1`'s `2.15 GB`), plus **seven verified
-flyovers (15 decks total)**: Argyle Street, Princess Margaret Road, four-deck
-Waterloo Road, Chai Wan Wing Tai Road, East Kowloon Corridor (`2,186 m`), Fat
-Kwong Street Flyover (`812 m`), and **Route 5 Tsuen Wan Road Viaduct
-(`4,365 m`)**. Textured LandsD building models cover ten local regions
+All **33 downloaded Hong Kong sheets across 9 connected clusters** (including
+Tsuen Wan sheets `6-SE-20A`/`20B`/`20C` in the 7-sheet Tsuen Wan—Kwai Chung
+`cluster_07` and the 12-sheet Kowloon Core `cluster_01`) use photographed
+LandsD ground, terrain-fitted at-grade road collision (`1,496,411` road
+triangles across `41` surface models; transition collar area `0.69 km²` /
+`691,561 m²`), and VRAM-safe LandsD roadside scenery (`23,817,719` triangles,
+`33,093` mesh nodes, **`1.57 GB`** total GPU texture payload — down `27%` from
+`v0.3.1`'s `2.15 GB`), plus **eight verified flyovers (17 decks total)**:
+Argyle Street, Princess Margaret Road, four-deck Waterloo Road, **Pui Ching
+Road Bridge**, Chai Wan Wing Tai Road, East Kowloon Corridor (`2,186 m`), Fat
+Kwong Street Flyover (`812 m`), and Route 5 Tsuen Wan Road Viaduct
+(`4,365 m`). Textured LandsD building models cover ten local regions
 (**`12,323`** official models, **`8,540`** textured, **`6,397`** OSM
 footprints replaced, `6,292,656` official triangles).
 [LandsD baseline and build instructions](projects/hk01_kam_tin/LANDSD_BASELINE.md)
@@ -38,33 +38,37 @@ footprints replaced, `6,292,656` official triangles).
    in Kowloon.
 
 The 55 regional road and ground models use photographed, mipmapped asphalt
-and terrain textures at their source physical scales. The December 27 **`v0.4.2`
-122-model** development installation (`52,022,567` triangles, `14.53 GB` KN5
+and terrain textures at their source physical scales. The December 28 **`v0.4.3`
+123-model** development installation (`52,024,741` triangles, `14.53 GB` KN5
 data) installs all 9 VRAM-safe LandsD scenery clusters covering all **33**
 downloaded Hong Kong sheets (`1.57 GB` scenery texture payload, `cluster_01`
-capped at `1024/512` for RTX 4060 8 GB headroom) and **seven verified
-parapet/guardrail-aligned flyovers (15 decks total)**: Argyle Street
+capped at `1024/512` for RTX 4060 8 GB headroom) and **eight verified
+parapet/guardrail-aligned flyovers (17 decks total)**: Argyle Street
 (`argyle_flyover_road_candidate.kn5`), Princess Margaret Road
 (`pmr_flyover_road_candidate.kn5`), four-deck Waterloo Road
 (`waterloo_flyover_road_candidate.kn5`, 7.51–8.08 m clearance over Prince
-Edward Road West and Boundary Street), Chai Wan Wing Tai Road
-(`wing_tai_flyover_road_candidate.kn5`, 7.49 m interior clearance), East
-Kowloon Corridor (`ekc_flyover_road_candidate.kn5`, `2,186 m`, 6.82–7.44 m
-clearance), Fat Kwong Street Flyover (`fat_kwong_flyover_road_candidate.kn5`,
-`812 m`, 7.88 m eastbound / >5.0 m main-span westbound clearance) and **Route 5
-Tsuen Wan Road Viaduct (`tsuen_wan_rd_flyover_road_candidate.kn5`, eastbound
-`2,184.34 m` / westbound `2,180.28 m` = `4,364.6 m`, max grade `5.61% / 8.03%`,
-joins `3.2–14.4 mm`, `22,608` triangles)**. Matching terrain-clearance 33-tile
-surfaces (`251,974` refitted vertices), overlap-cleared
-`cluster_01`/`cluster_03`/`cluster_07` scenery (`15,820 m²` flush deck plates
-removed from `cluster_07` with `--max-height 0.35` preserving parapet tops),
-box-projected window façades on fallback buildings and the 16,384 × 16,384
-minimap (3.66 m/px) are included. Pui Ching Road Bridge
-(`build_pui_ching_flyover.py`) passed dual-carriageway PMR ground-refit
-dry-runs (`both_buf14_b10`, `4,279` vertices) and is queued for `v0.4.3`.
-Remaining flyovers, tunnels and verified driving-test routes still need
-authoring. Actual driving, in-game visual comparison and RTX 4060 Laptop FPS
-benchmarking remain open.
+Edward Road West and Boundary Street), **Pui Ching Road Bridge
+(`pui_ching_flyover_road_candidate.kn5`, westbound `67.17 m` / eastbound
+`66.29 m`, max grade `4.46% / 6.02%`, joins `0.7–4.3 mm`, `5.833–5.888 m`
+clearance over refitted Princess Margaret Road, `1,620` triangles)**, Chai Wan
+Wing Tai Road (`wing_tai_flyover_road_candidate.kn5`, 7.49 m interior
+clearance), East Kowloon Corridor (`ekc_flyover_road_candidate.kn5`, `2,186 m`,
+6.82–7.44 m clearance), Fat Kwong Street Flyover
+(`fat_kwong_flyover_road_candidate.kn5`, `812 m`, 7.88 m eastbound / >5.0 m
+main-span westbound clearance) and Route 5 Tsuen Wan Road Viaduct
+(`tsuen_wan_rd_flyover_road_candidate.kn5`, eastbound `2,184.34 m` / westbound
+`2,180.28 m` = `4,364.6 m`, max grade `5.61% / 8.03%`, joins `3.2–14.4 mm`,
+`22,608` triangles). Matching terrain-clearance 33-tile surfaces (`257,927`
+refitted vertices across Kowloon and Chai Wan), overlap-cleared
+`cluster_01`/`cluster_03`/`cluster_07` scenery (`0` remaining wheel-corridor
+faces over Pui Ching Bridge, `15,820 m²` flush deck plates removed from
+`cluster_07`), box-projected window façades on fallback buildings and the
+16,384 × 16,384 minimap (3.66 m/px) are included. Next up (`v0.4.4`): 40 sheets
+merging Tsuen Wan, Tsing Yi and Kwai Chung into one 16-sheet corridor with
+Tsing Tsuen Road / Tsing Yi North Bridge (`2.75 km`) and Texaco Road Flyover
+(`1.50 km`). Remaining flyovers, tunnels and verified driving-test routes still
+need authoring. Actual driving, in-game visual comparison and RTX 4060 Laptop
+FPS benchmarking remain open.
 [Flyover builds and checks](projects/hk01_kam_tin/STREET_DETAIL.md#argyle-street-flyover)
 
 An optional Lands Department building pass replaces matching blockout

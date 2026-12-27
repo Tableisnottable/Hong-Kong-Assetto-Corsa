@@ -42,10 +42,11 @@ PMR_AREAS = (
 WATERLOO_AREAS = (
     (LineString([(836424., 820735.), (836428., 820835.), (836432., 820915.)]).buffer(16.), 20.),
 )
-# Refit Princess Margaret Rd (888280054) under Pui Ching Rd Bridge back to
-# native ground (~17.5 m) while keeping Pui Ching's east/west ramps untouched.
+# Refit Princess Margaret Rd (888280054 NB & 888280059 SB) under Pui Ching Rd
+# Bridge back to native ground (~17.5 m) while covering BOTH carriageways in the
+# core so the 10 m blend stays off PMR's eastern edge and Pui Ching's ramps.
 PUI_CHING_AREAS = (
-    (LineString([(836422., 819802.), (836434., 819840.)]).buffer(11.), 10.),
+    (LineString([(836426., 819795.), (836434., 819824.), (836444., 819852.)]).buffer(14.), 10.),
 )
 
 
