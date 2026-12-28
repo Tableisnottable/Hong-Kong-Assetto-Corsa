@@ -57,6 +57,28 @@ PRESETS = {
             (LineString([(828940., 824460.), (829180., 824508.)]).buffer(22.), 55.),
         ),
     },
+    "hung_hom_bypass": {
+        "sheets": ("11-NW-25C", "11-NW-25D", "11-SW-5A", "11-SW-5B"),
+        "roads_rel": "regions/HK_E834_N816/roads_grid.json",
+        # Refit Hung Luen Rd / Hung Lok Rd / Salisbury Rd AND east Hung Hom South Rd
+        # ramp (33613801/435674067..1207904364/1207652526) where 5 m DTM smears to 15-21.5 m vs 3.7-8.3 m native.
+        "areas": (
+            (LineString([
+                (836615., 817790.), (836725., 817828.), (836895., 817875.),
+                (837055., 817968.), (837180., 818055.), (837245., 818145.),
+                (837300., 818220.),
+            ]).buffer(24.), 42.),
+        ),
+    },
+    "salisbury_tst": {
+        "sheets": ("11-NW-25C", "11-NW-25D", "11-SW-5A", "11-SW-5B"),
+        "roads_rel": "regions/HK_E834_N816/roads_grid.json",
+        # Refit lower Salisbury Rd beneath viaduct 85460136 AND north approach 1384191893/817600056
+        # where 5 m DTM spikes to 8.4-11.3 m vs 4.2-5.0 m native; 48 m blend keeps west shoulder < 25 deg.
+        "areas": (
+            (LineString([(836670., 817890.), (836675., 818010.), (836686., 818140.), (836695., 818220.)]).buffer(16.), 48.),
+        ),
+    },
 }
 
 

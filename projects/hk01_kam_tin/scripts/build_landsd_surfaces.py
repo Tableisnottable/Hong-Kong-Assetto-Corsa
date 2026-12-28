@@ -215,21 +215,34 @@ def clip_attributes(triangles, polygon, *, inside):
     triangles = np.asarray(triangles, dtype=float)
     if not len(triangles):
         return triangles
+    if polygon.is_empty:
+        return triangles[:0] if inside else triangles
     projected = triangles[:, :, [0, 2]]
-    polygons = geo.polygons(projected)
+    minx, miny, maxx, maxy = polygon.bounds
+    near = ((projected[:, :, 0].max(axis=1) >= minx) & (projected[:, :, 0].min(axis=1) <= maxx)
+            & (projected[:, :, 1].max(axis=1) >= miny) & (projected[:, :, 1].min(axis=1) <= maxy))
+    if not near.any():
+        return triangles[:0] if inside else triangles
+    candidates = triangles[near]
+    polygons = geo.polygons(projected[near])
     geo.prepare(polygon)
     intersects = geo.intersects(polygon, polygons)
     covered = geo.covers(polygon, polygons)
-    untouched = triangles[covered if inside else ~intersects]
+    kept_parts = []
+    if not inside and (~near).any():
+        kept_parts.append(triangles[~near])
+    untouched = candidates[covered if inside else ~intersects]
+    if len(untouched):
+        kept_parts.append(untouched)
     partial = intersects & ~covered & (geo.area(polygons) > 1e-10)
-    originals = triangles[partial]
+    originals = candidates[partial]
     if not len(originals):
-        return untouched
+        return np.concatenate(kept_parts) if kept_parts else triangles[:0]
     fragments = (geo.intersection(polygons[partial], polygon) if inside
                  else geo.difference(polygons[partial], polygon))
     pieces, parent = geo.get_parts(geo.constrained_delaunay_triangles(fragments), return_index=True)
     if not len(pieces):
-        return untouched
+        return np.concatenate(kept_parts) if kept_parts else triangles[:0]
     xy = geo.get_coordinates(pieces).reshape(-1, 4, 2)[:, :3]
     source = originals[parent]
     a = source[:, 0, [0, 2]]
@@ -241,7 +254,8 @@ def clip_attributes(triangles, polygon, *, inside):
     result_cross = np.cross(result[:, 1, :3] - result[:, 0, :3], result[:, 2, :3] - result[:, 0, :3])
     flip = (original_cross * result_cross).sum(axis=1) < 0
     result[flip] = result[flip][:, [0, 2, 1]]
-    return np.concatenate((untouched, result))
+    kept_parts.append(result)
+    return np.concatenate(kept_parts)
 
 
 def crop_regional_surfaces(model, global_mask, offset, *, inside=False):
@@ -474,6 +488,10 @@ def build_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir=None
     global_roads = geo.transform(roads, lambda xy: (xy - ORIGIN) * [1, -1])
     asphalt = output / f"{cluster_name}_hk_asphalt.dds"
     asphalt.write_bytes(surface_texture_updates()["hk_asphalt.dds"])
+    source_boundary = source_coverage.boundary
+    global_boundary = global_mask.boundary
+    geo.prepare(source_boundary)
+    geo.prepare(global_boundary)
     road_triangles = []
     models = []
     for tile_index, tile in enumerate(tiles, start=1):
@@ -482,19 +500,25 @@ def build_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir=None
         if len(paths) != 1:
             raise ValueError(f"Expected one native terrain model in {folder}")
         path = paths[0]
+        tile_poly = geo.Polygon(tile["bounds_epsg2326"])
+        mask = geo.transform(tile_poly, lambda pts: (pts - ORIGIN) * [1, -1])
+        local_all_roads = geo.intersection(all_roads, tile_poly.buffer(10.))
+        local_global_roads = geo.intersection(global_roads, mask.buffer(1.))
+        geo.prepare(local_all_roads)
         meshes, materials, textures = [], [("ASPHALT", asphalt.name)], [(asphalt.name, asphalt)]
         source_hashes = {path.name: digest(path)}
         for index, part in enumerate(model_primitives(path)):
             vertices = part["vertices"] + IMPORT_ORIGIN
             xy = vertices[:, :2]
             baseline = terrain.height(xy)
-            distance = geo.distance(geo.points(xy), source_coverage.boundary)
+            distance = geo.distance(geo.points(xy), source_boundary)
             weight = np.clip(distance / 35., 0., 1.)
             weight = weight * weight * (3 - 2 * weight)
             vertices[:, 2] = np.where(np.isfinite(baseline), baseline + (vertices[:, 2] - baseline) * weight,
                                       vertices[:, 2])
             fitted = profile.height(xy)
-            margin = geo.distance(geo.points(xy), all_roads)
+            margin = (geo.distance(geo.points(xy), local_all_roads)
+                      if not local_all_roads.is_empty else np.full(len(xy), np.inf))
             roadside_blend = np.clip(1. - margin / 8., 0., 1.)
             roadside_blend = roadside_blend * roadside_blend * (3 - 2 * roadside_blend)
             vertices[:, 2] += (fitted - vertices[:, 2]) * roadside_blend
@@ -506,27 +530,32 @@ def build_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir=None
                 print(f"Dropped {int((~finite_faces).sum())} source terrain face(s) with non-finite attributes "
                       f"in {tile['sheet']} part {index}", flush=True)
                 native = native[finite_faces]
-            mask = geo.transform(geo.Polygon(tile["bounds_epsg2326"]), lambda pts: (pts - ORIGIN) * [1, -1])
             native = clip_attributes(native, mask, inside=True)
             # Force every perimeter vertex onto the adjoining regional surface.
             points = native[:, :, [0, 2]].reshape(-1, 2)
-            edge = geo.distance(geo.points(points), global_mask.boundary) < .005
+            edge = geo.distance(geo.points(points), global_boundary) < .005
             heights = terrain.height(points * [1, -1] + ORIGIN)
             flat = native.reshape(-1, 8)
             flat[edge & np.isfinite(heights), 1] = heights[edge & np.isfinite(heights)]
-            paved = clip_attributes(clip_attributes(profile.triangles, mask, inside=True), global_roads, inside=True)
-            ground = clip_attributes(native, global_roads, inside=False)
+            paved = clip_attributes(clip_attributes(profile.triangles, mask, inside=True), local_global_roads, inside=True)
+            ground = clip_attributes(native, local_global_roads, inside=False)
             ground_xy = ground[:, :, [0, 2]].reshape(-1, 2) * [1, -1] + ORIGIN
-            kerb_edge = geo.distance(geo.points(ground_xy), all_roads) < .005
+            kerb_edge = (geo.distance(geo.points(ground_xy), local_all_roads) < .005
+                         if not local_all_roads.is_empty else np.zeros(len(ground_xy), dtype=bool))
             ground.reshape(-1, 8)[kerb_edge, 1] = profile.height(ground_xy[kerb_edge])
             paved[:, :, 6:8] = paved[:, :, [0, 2]] / 3.
             road_mesh = road_triangle_mesh(f"1ROAD_LANDSD_{tile['sheet']}_{index}", paved, profile)
             meshes.append(road_mesh)
             road_triangles.append(road_mesh[1][road_mesh[2], :3].astype(float))
             texture = output / f"{cluster_name}_terrain_{tile['sheet']}_{index}.dds"
-            with Image.open(part["image"]) as image:
-                image = image.convert("RGB").resize((2048, 2048), Image.Resampling.LANCZOS)
-                dds_mips(image, texture)
+            previous_limit = Image.MAX_IMAGE_PIXELS
+            Image.MAX_IMAGE_PIXELS = 512_000_000
+            try:
+                with Image.open(part["image"]) as image:
+                    image = image.convert("RGB").resize((2048, 2048), Image.Resampling.LANCZOS)
+                    dds_mips(image, texture)
+            finally:
+                Image.MAX_IMAGE_PIXELS = previous_limit
             source_hashes[part["image"].name] = digest(part["image"])
             material = f"LANDSD_GROUND_{tile['sheet']}_{index}"
             materials.append((material, texture.name))

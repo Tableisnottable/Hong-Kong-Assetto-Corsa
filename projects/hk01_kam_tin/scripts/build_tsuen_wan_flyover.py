@@ -88,8 +88,9 @@ def join_variable_chain(records, way_ids):
 def smooth_widths(stations, seg_widths, seg_ends, blend_m=10.):
     # Piecewise constant per way, smoothly blended across width transitions.
     out = np.full(len(stations), seg_widths[0], dtype=float)
-    for (s0, s1), w in zip(seg_ends, seg_widths):
-        out[(stations >= s0) & (stations <= s1)] = w
+    for idx, ((s0, s1), w) in enumerate(zip(seg_ends, seg_widths)):
+        mask = (stations >= s0) if idx == len(seg_ends) - 1 else ((stations >= s0) & (stations <= s1))
+        out[mask] = w
     if len(stations) > 2:
         kernel_half = max(1, int(round(blend_m / 2. / max(np.median(np.diff(stations)), .5))))
         k = 2 * kernel_half + 1
