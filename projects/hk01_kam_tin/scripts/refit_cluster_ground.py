@@ -47,6 +47,16 @@ PRESETS = {
             (LineString([(837270., 818886.), (837355., 818877.), (837495., 818876.)]).buffer(18.), 42.),
         ),
     },
+    "tsing_tsuen_yi": {
+        "sheets": ("6-SE-25A", "6-SE-25B", "6-SE-25C", "6-SE-25D"),
+        "roads_rel": "regions/HK_E828_N822/roads_grid.json",
+        # Refit Tsing Yi shoreline ground roads beneath Tsing Tsuen Rd / Tsing Yi
+        # North Bridge where the 5 m DTM embeds the elevated deck 18-22 m above
+        # native terrain (5.0-7.0 m).
+        "areas": (
+            (LineString([(828940., 824460.), (829180., 824508.)]).buffer(22.), 55.),
+        ),
+    },
 }
 
 

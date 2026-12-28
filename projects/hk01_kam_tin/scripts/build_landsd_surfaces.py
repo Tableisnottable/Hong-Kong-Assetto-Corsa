@@ -501,6 +501,11 @@ def build_cluster(source, rows, output, tiles, cluster_name, checkpoint_dir=None
             local = (vertices - np.r_[ORIGIN, 0.])[:, [0, 2, 1]] * [1, 1, -1]
             attributes = np.column_stack((local, np.zeros_like(local), part["uv"] * [1, -1] + [0, 1]))
             native = attributes[part["faces"]]
+            finite_faces = np.isfinite(native).all(axis=(1, 2))
+            if not finite_faces.all():
+                print(f"Dropped {int((~finite_faces).sum())} source terrain face(s) with non-finite attributes "
+                      f"in {tile['sheet']} part {index}", flush=True)
+                native = native[finite_faces]
             mask = geo.transform(geo.Polygon(tile["bounds_epsg2326"]), lambda pts: (pts - ORIGIN) * [1, -1])
             native = clip_attributes(native, mask, inside=True)
             # Force every perimeter vertex onto the adjoining regional surface.
