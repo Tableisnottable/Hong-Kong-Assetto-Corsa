@@ -1,11 +1,17 @@
 # Hong Kong 1:1 Assetto Corsa project
 
-The current delivery is **Hong Kong 1:1 - Full Territory**, one combined
-Practice track assembled from 55 regional models. The accepted scenery base
-is the Lands Department 3D Visualisation Map. Two adjoining Kowloon sheets
-around the start have source façades, photographed terrain, road collision,
-vegetation and roadside objects. See the [current build guide](REGIONAL_TRACKS.md)
-and [LandsD baseline](LANDSD_BASELINE.md) for setup and verification results.
+## Modular Free-Roam Track (`hk_routes_1_to_10`, Phase 1 — Active Lightweight Build)
+
+To keep loading times fast and hit 60+ FPS at `2560×1440` on RTX 4060 Laptop (`8 GB` VRAM), the project adds a standalone **4-phase modular track** `hk_routes_1_to_10` (`Hong Kong 1:1 - Routes 1–10 (Express Network)`) alongside the existing `hk_full_hong_kong` (`v0.4.6-opt`, untouched):
+
+- **Phase 1 (built & installed)**: All **10 HK Strategic Routes (`Route 1–10`)** + connecting motorway/trunk links (`5,456` pieces, `578.33 km`), `31` modular KN5s (`58.17 MB`, `567,176` tris, `5` shared mipmapped DDS textures, `<1 MB` GPU texture payload per chunk), grade-separated bridges with concrete soffit & `1 m` `1WALL_HWY` jersey barriers, enclosed lit tunnel tubes (`TUNNEL_LIGHT` warm-white emissive), `900 m` corridor terrain skirt, Victoria Harbour sea plane, and `4096×4096` minimap (`10.97 m/px`). Built via `scripts/build_hk_routes_track.py` (`~35 s`, static KN5/manifest/spawn checks PASS, unit tests `scripts/test_hk_routes.py` PASS; live in-game FPS/visual check pending).
+- **Phase 2 (planned)**: Additive `primary` / `secondary` + link main-road KN5 layer (`routes_main` layout, reusing shared asphalt).
+- **Phase 3 (planned)**: Corridor-only buildings using **1–4 shared HK façade atlases** (`<30 MB` VRAM) + surveyed landmark bridges/flyovers.
+- **Phase 4 (planned)**: Per-district `tertiary` / `residential` / `service` small-road layouts so every district stays within the 8 GB VRAM budget.
+
+## Earlier Monolithic Delivery (`hk_full_hong_kong`)
+
+The previous monolithic delivery is **Hong Kong 1:1 - Full Territory** (`v0.4.6-opt`, `8.36 GB` `full` / `4.68 GB` `fast`), one combined Practice track assembled from 55 regional models. The accepted scenery base is the Lands Department 3D Visualisation Map. See the [current build guide](REGIONAL_TRACKS.md) and [LandsD baseline](LANDSD_BASELINE.md) for setup and verification results.
 
 ## Earlier authoring stages
 

@@ -13,7 +13,9 @@ def material(name,texture,ambient=.45,diffuse=.65,specular=.03,emissive=0,shader
     if shader not in ['ksPerPixel','ksPerPixelAT']:raise ValueError('Unvalidated static shader '+shader)
     props={'ksAmbient':ambient,'ksDiffuse':diffuse,'ksSpecular':specular,'ksSpecularEXP':15,'ksAlphaRef':alpha_ref,'ksEmissive':emissive}
     b=string(name)+string(shader)+pack('BBII',0,0,0,len(props))
-    for k,v in props.items():b+=string(k)+pack('10f',v,*([0]*9))
+    for k,v in props.items():
+        vals=(*v,*([0]*(10-len(v)))) if isinstance(v,(tuple,list)) else (v,*([0]*9))
+        b+=string(k)+pack('10f',*vals)
     return b+pack('I',1)+string('txDiffuse')+pack('I',0)+string(texture)
 
 def mesh_arrays(obj):
