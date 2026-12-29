@@ -79,6 +79,32 @@ PRESETS = {
             (LineString([(836670., 817890.), (836675., 818010.), (836686., 818140.), (836695., 818220.)]).buffer(16.), 48.),
         ),
     },
+    "kwai_chung_cw": {
+        "sheets": ("7-SW-17C",),
+        "roads_rel": "regions/HK_E828_N822/roads_grid.json",
+        # Refit Kwai Chung Rd south approach beneath Cheung Wing Rd Flyover where
+        # 5 m DTM smears up to +6.5 m above native terrain (10.5-14.9 m vs 7.6-8.9 m).
+        "areas": (
+            (LineString([
+                (831786., 825270.), (831802., 825325.), (831818., 825375.),
+            ]).buffer(16.), 45.),
+        ),
+    },
+    "kwai_chung_north": {
+        "sheets": ("7-SW-21D", "7-SW-22C", "7-SW-22A"),
+        "roads_rel": "regions/HK_E828_N822/roads_grid.json",
+        # Refit lower Kwai Chung Rd beneath Kwai Hing-Kwai Fong twin-deck viaduct + north
+        # approach where 5 m DTM smears +5-8 m above native terrain (11.7-14.7 m vs 6.4-6.7 m).
+        "areas": (
+            (LineString([
+                (831373., 824075.), (831416., 824160.), (831445., 824245.),
+                (831498., 824410.), (831555., 824570.), (831602., 824715.),
+            ]).buffer(16.), 40.),
+            (LineString([
+                (831602., 824715.), (831653., 824855.), (831663., 824880.),
+            ]).buffer(20.), 58.),
+        ),
+    },
 }
 
 
