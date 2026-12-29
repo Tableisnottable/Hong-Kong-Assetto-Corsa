@@ -39,8 +39,25 @@ triangles).
    `content/tracks` folder. Keep its `models.ini`, KN5 files, `data` and
    `ui` together. The packager can install the folder for you.
 3. In Content Manager, open **Drive > Single > Practice** and choose
-   **Hong Kong 1:1 - Full Territory**. Use one car and start from the pits
-   in Kowloon.
+   **Hong Kong 1:1 - Full Territory (Optimized)** (all 139 models, 16K minimap)
+   or **Hong Kong 1:1 - Fast Load (No Scanned Scenery)** (131 models, 4K minimap,
+   omits the 8 heavy scanned scenery clusters for quickest load and high FPS).
+   Use one car and start from the pits in Kowloon.
+
+The live **`v0.4.6-opt`** installation applies lossless BC1 mip-chain trimming
+and tighter `LOD_OUT` culling via `optimize_track_package.py` without altering
+full-resolution masters in `gis/` or `release_hong_kong_map/`: official
+building textures drop from `8.39 GB` to `0.63 GB` (`-92.5%`; `85` near-start
+`2048 px` hero atlases kept at `1024 px`, others capped at `256 px`), and
+LandsD scenery textures drop from `2.45 GB` to `0.24 GB` (`-90.2%`, capped at
+`256 px`), keeping asphalt, ground and flyover textures untouched at full
+resolution. Total KN5 disk footprint shrinks from **`18.33 GB` to `8.36 GB`**
+(`-54.4%`, `10.84 GB → 0.87 GB` on the 19 optimized KN5s) and total GPU texture
+payload drops from **`11.50 GB` to `1.52 GB` (`-86.8%`)** to fit RTX 4060
+Laptop `8 GB` VRAM (the `fast` layout loads only `~4.7 GB` of KN5s and uses a
+`4096 × 4096` minimap). Earlier December 29 `13:17` AC/CSP diagnostics on the
+unoptimized `v0.4.6` build recorded `23,810` textures, `TrackAvatar::init3D():
+45.9 s`, and `TIME TO INIT: 131.9 s`.
 
 The 55 regional road and ground models use photographed, mipmapped asphalt
 and terrain textures at their source physical scales. The December 29 **`v0.4.6`
