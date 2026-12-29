@@ -45,13 +45,15 @@ class TestSplitHkRoadTiles(unittest.TestCase):
             p = Path(tmp) / "tile_test.dxf"
             write_dxf_r12(p, [{
                 "layer": "HIGHWAY",
-                "coords": [(0.0, 0.0), (100.0, 50.0)],
+                "coords": [(0.0, 0.0, 12.5), (100.0, 50.0, 15.25)],
             }])
             txt = p.read_text(encoding="ascii")
             self.assertIn("AC1009", txt)
             self.assertIn("HIGHWAY", txt)
             self.assertIn("POLYLINE", txt)
             self.assertIn("VERTEX", txt)
+            self.assertIn("12.500", txt)
+            self.assertIn("15.250", txt)
             self.assertIn("SEQEND", txt)
             self.assertTrue(txt.strip().endswith("EOF"))
 

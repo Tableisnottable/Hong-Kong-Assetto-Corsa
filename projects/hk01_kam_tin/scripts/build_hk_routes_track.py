@@ -28,6 +28,11 @@ from shapely.geometry import LineString, MultiLineString
 
 from build_hong_kong_tracks import MASTER, Terrain
 from collect_build_data import ROOT, digest
+from hk_road_elevation import (
+    compute_hk_road_spec,
+    resample_and_smooth_polyline,
+    solve_smooth_elevations,
+)
 from kn5_test_writer import export_arrays
 from package_hong_kong_map import FINISH_LIBRARY, publish, verify_manifest, write_models_ini
 from prepare_route_scenery import dds_mips
@@ -57,7 +62,11 @@ SOFFIT_THICK_M = 1.1
 TERRAIN_STEP_M = 60.0
 TERRAIN_CORRIDOR_M = 900.0
 MAX_MESH_TRIS = 6500  # stay well under u16 index limit (65535 verts)
-VERSION_P2 = "0.4.0-realworld-pass1"
+VERSION_P2 = "0.5.0-smooth-xyz-tpdm-widths"
+ROAD_TEX_KINDS = (
+    "hwy_1", "hwy_2", "hwy_3", "hwy_4", "hwy_5", "hwy_6",
+    "main_1", "main_2", "main_3", "main_4", "main_5", "main_2way",
+)
 
 
 def is_closed_permanent(row):
@@ -339,7 +348,7 @@ def build_ribbon_geometry(pts_xyz, width_m, origin, *, cls, has_start_junc, has_
     left = np.stack([-tangents[:, 1], tangents[:, 0]], axis=1)
 
     s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(en, axis=0), axis=1))]
-    half_w = max(1.8, min(12.0, width_m * 0.5)) + 0.5  # include 0.5 m hard shoulder each side
+    half_w = max(2.1, min(14.0, width_m * 0.5))  # exact TPDM width (already includes shoulders/kerbs)
 
     def to_ac(xy, yy):
         return np.stack([xy[:, 0] - origin[0], yy, origin[1] - xy[:, 1]], axis=1)
@@ -590,93 +599,81 @@ def _make_normal_map_from_rgb(img_rgb, strength=2.6):
 
 
 def _paint_road_markings(base_arr, *, kind):
-    """Overlay crisp Hong Kong lane markings, shoulders, kerbs & tire tracks on asphalt."""
+    """Overlay exact HK lane-count markings (1-6 expressway lanes or 1-5/2-way urban main)."""
     arr = base_arr.astype(np.float32).copy()
     h, w, _ = arr.shape
     xs = np.linspace(0.0, 1.0, w, dtype=np.float32)
-    # Darken slightly to realistic weathered HK charcoal tarmac
     arr *= 0.78
 
-    if kind == "express":
-        # 3-lane expressway: shoulder lines + 2 dashed white lane dividers + tire wear
-        lane_centres = (0.22, 0.50, 0.78)
-        for lc in lane_centres:
-            wear = np.exp(-((xs - (lc - 0.055)) / 0.032) ** 2) + np.exp(-((xs - (lc + 0.055)) / 0.032) ** 2)
-            arr *= (1.0 - 0.14 * wear[None, :, None])
-        # Subtle shoulder texture outside U=0.06..0.94
-        sh = (xs < 0.06) | (xs > 0.94)
-        arr[:, sh, :] *= 0.88
-        # Solid white outer edge lines
-        for edge in (0.075, 0.925):
-            m = np.abs(xs - edge) < 0.0085
-            arr[:, m, :] = (232, 232, 226)
-        # Dashed white lane dividers (2 HK dashes per 18 m tile: 4 m paint, 5 m gap) + cat's-eye studs
-        dash = ((np.arange(h) % (h // 2)) < int(h * 0.22))
-        stud_y = np.zeros(h, dtype=bool)
-        stud_y[h // 4:h // 4 + 5] = True
-        stud_y[3 * h // 4:3 * h // 4 + 5] = True
-        for div in (0.36, 0.64):
-            m = np.abs(xs - div) < 0.0065
-            arr[np.ix_(dash, m)] = (236, 236, 230)
-            ms = np.abs(xs - div) < 0.0045
-            arr[np.ix_(stud_y, ms)] = (255, 212, 108)
-    elif kind == "ramp":
-        # 2-lane link / slip / dual-carriageway ramp
-        for lc in (0.29, 0.71):
-            wear = np.exp(-((xs - (lc - 0.065)) / 0.035) ** 2) + np.exp(-((xs - (lc + 0.065)) / 0.035) ** 2)
-            arr *= (1.0 - 0.13 * wear[None, :, None])
-        for edge in (0.08, 0.92):
-            m = np.abs(xs - edge) < 0.009
-            arr[:, m, :] = (232, 232, 226)
-        dash = ((np.arange(h) % (h // 2)) < int(h * 0.22))
-        stud_y = np.zeros(h, dtype=bool)
-        stud_y[h // 4:h // 4 + 5] = True
-        stud_y[3 * h // 4:3 * h // 4 + 5] = True
-        m = np.abs(xs - 0.50) < 0.007
-        arr[np.ix_(dash, m)] = (236, 236, 230)
-        ms = np.abs(xs - 0.50) < 0.0045
-        arr[np.ix_(stud_y, ms)] = (255, 218, 128)
+    is_hwy = kind.startswith("hwy_")
+    is_2way = kind == "main_2way"
+    n_lanes = 2 if is_2way else int(kind.split("_")[1])
+    # Exact shoulder/kerb fraction matches compute_hk_road_spec (0.75 m/side hwy, 0.55 m/side main).
+    if is_hwy:
+        edge_f = 0.75 / (n_lanes * 3.65 + 1.50)
     else:
-        # HK urban/mountain main road: red/white alternating kerb + double-yellow + white centre dash
-        for lc in (0.29, 0.71):
-            wear = np.exp(-((xs - (lc - 0.06)) / 0.038) ** 2) + np.exp(-((xs - (lc + 0.06)) / 0.038) ** 2)
-            arr *= (1.0 - 0.12 * wear[None, :, None])
-        kerb = (xs < 0.045) | (xs > 0.955)
+        edge_f = 0.55 / (n_lanes * 3.40 + 1.10)
+    span_u = 1.0 - 2.0 * edge_f
+
+    # Subtle tire wear in every lane centre
+    for ln in range(n_lanes):
+        lc = edge_f + (ln + 0.5) / n_lanes * span_u
+        off = 0.24 / n_lanes * span_u
+        sig = max(0.015, 0.14 / n_lanes * span_u)
+        wear = np.exp(-((xs - (lc - off)) / sig) ** 2) + np.exp(-((xs - (lc + off)) / sig) ** 2)
+        arr *= (1.0 - 0.13 * wear[None, :, None])
+
+    dash = ((np.arange(h) % (h // 2)) < int(h * 0.22))
+    stud_y = np.zeros(h, dtype=bool)
+    stud_y[h // 4:h // 4 + 5] = True
+    stud_y[3 * h // 4:3 * h // 4 + 5] = True
+
+    if is_hwy:
+        sh = (xs < edge_f * 0.85) | (xs > 1.0 - edge_f * 0.85)
+        arr[:, sh, :] *= 0.86
+        lw = max(0.004, min(0.011, 0.12 / (n_lanes * 3.65 + 1.50)))
+        for edge in (edge_f, 1.0 - edge_f):
+            arr[:, np.abs(xs - edge) < lw, :] = (232, 232, 226)
+        div_w = max(0.0035, min(0.0085, 0.10 / (n_lanes * 3.65 + 1.50)))
+        for k in range(1, n_lanes):
+            div = edge_f + k / n_lanes * span_u
+            arr[np.ix_(dash, np.abs(xs - div) < div_w)] = (236, 236, 230)
+            arr[np.ix_(stud_y, np.abs(xs - div) < div_w * 0.75)] = (255, 214, 112)
+    else:
+        kerb = (xs < edge_f * 0.82) | (xs > 1.0 - edge_f * 0.82)
         stripe = ((np.arange(h) // (h // 8)) % 2) == 0
         arr[np.ix_(stripe, kerb)] = (182, 178, 168)
         arr[np.ix_(~stripe, kerb)] = (128, 126, 120)
-        # Subtle red/white kerb edge trim (HK road detail)
-        trim = ((xs >= 0.038) & (xs < 0.047)) | ((xs > 0.953) & (xs <= 0.962))
+        trim = ((xs >= edge_f * 0.70) & (xs < edge_f * 0.86)) | ((xs > 1.0 - edge_f * 0.86) & (xs <= 1.0 - edge_f * 0.70))
         arr[np.ix_(stripe, trim)] = (196, 52, 46)
         arr[np.ix_(~stripe, trim)] = (224, 222, 216)
-        for edge in (0.068, 0.085, 0.915, 0.932):
-            m = np.abs(xs - edge) < 0.0052
-            arr[:, m, :] = (234, 194, 52)
-        dash = ((np.arange(h) % (h // 2)) < int(h * 0.24))
-        m = np.abs(xs - 0.50) < 0.0075
-        arr[np.ix_(dash, m)] = (234, 234, 228)
+        # Double-yellow HK kerbside lines
+        yw = max(0.0032, min(0.007, 0.08 / (n_lanes * 3.40 + 1.10)))
+        for edge in (edge_f + 0.008, edge_f + 0.024, 1.0 - edge_f - 0.024, 1.0 - edge_f - 0.008):
+            arr[:, np.abs(xs - edge) < yw, :] = (234, 194, 52)
+        div_w = max(0.0035, min(0.0085, 0.10 / (n_lanes * 3.40 + 1.10)))
+        for k in range(1, n_lanes):
+            div = edge_f + k / n_lanes * span_u
+            arr[np.ix_(dash, np.abs(xs - div) < div_w)] = (234, 234, 228)
 
-    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB")
+    return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
 
 
 def make_textures(tex_dir):
-    """Build shared mipmapped PBR road, concrete, tunnel-light, ground & water textures."""
+    """Build shared mipmapped PBR road (exact 1-6 lanes), concrete, tunnel-light & water textures."""
     tex_dir.mkdir(parents=True, exist_ok=True)
     files = {}
     asphalt_src = FINISH_LIBRARY / "asphalt_02/asphalt_02_diff_2k.jpg"
     with Image.open(asphalt_src) as im:
-        asp_1024 = im.convert("RGB").resize((1024, 1024), Image.Resampling.LANCZOS)
-        asp_arr = np.asarray(asp_1024)
-        for nm, kind in (
-            ("hk_road_express.dds", "express"),
-            ("hk_road_ramp.dds", "ramp"),
-            ("hk_road_main.dds", "main"),
-        ):
+        asp_tile = im.convert("RGB").resize((512, 1024), Image.Resampling.LANCZOS)
+        asp_arr = np.asarray(asp_tile)
+        for kind in ROAD_TEX_KINDS:
+            nm = f"hk_road_{kind}.dds"
             p = tex_dir / nm
             dds_mips(_paint_road_markings(asp_arr, kind=kind), p)
             files[nm] = p
         # Tangent-space normal map for ksPerPixelNM sunlight aggregate sparkle
-        nm_img = _make_normal_map_from_rgb(asp_1024.resize((512, 512), Image.Resampling.LANCZOS), strength=3.0)
+        nm_img = _make_normal_map_from_rgb(im.convert("RGB").resize((512, 512), Image.Resampling.LANCZOS), strength=3.0)
         p_nm = tex_dir / "hk_asphalt_nm.dds"
         dds_mips(nm_img, p_nm)
         files["hk_asphalt_nm.dds"] = p_nm
@@ -951,7 +948,7 @@ COLOR = 1.0, 0.78, 0.52
 
 [MATERIAL_ADJUSTMENT_0]
 ACTIVE = 1
-MATERIALS = ASPHALT_EXPRESS, ASPHALT_RAMP, ASPHALT_MAIN
+MATERIALS = ASPHALT_HWY_1, ASPHALT_HWY_2, ASPHALT_HWY_3, ASPHALT_HWY_4, ASPHALT_HWY_5, ASPHALT_HWY_6, ASPHALT_MAIN_1, ASPHALT_MAIN_2, ASPHALT_MAIN_3, ASPHALT_MAIN_4, ASPHALT_MAIN_5, ASPHALT_MAIN_2WAY
 KEY_0 = ksSpecular
 VALUE_0 = 0.22
 KEY_1 = ksSpecularEXP
@@ -1162,15 +1159,15 @@ def draw_minimap(node_pieces, origin, map_png, map_ini_path, preview_png, outlin
 
 
 def _new_chunk_batches(tag):
-    return {
-        "road_express": MeshBatcher(f"1ROAD_E_{tag}", "ASPHALT_EXPRESS", lodout=18000.0),
-        "road_ramp": MeshBatcher(f"1ROAD_R_{tag}", "ASPHALT_RAMP", lodout=16000.0),
-        "road_main": MeshBatcher(f"1ROAD_M_{tag}", "ASPHALT_MAIN", lodout=15000.0),
+    b = {
         "barrier": MeshBatcher(f"1WALL_{tag}", "CONCRETE", lodout=6000.0),
         "concrete": MeshBatcher(f"CONC_{tag}", "CONCRETE", lodout=8000.0),
         "tunnel_roof": MeshBatcher(f"TROOF_{tag}", "CONCRETE", lodout=6000.0),
         "lights": MeshBatcher(f"TLIGHT_{tag}", "TUNNEL_LIGHT", lodout=3500.0),
     }
+    for kind in ROAD_TEX_KINDS:
+        b[f"road_{kind}"] = MeshBatcher(f"1ROAD_{kind.upper()}_{tag}", f"ASPHALT_{kind.upper()}", lodout=18000.0)
+    return b
 
 
 def build(output, master=MASTER, include_mainroads=True, include_visuals=True):
@@ -1179,8 +1176,13 @@ def build(output, master=MASTER, include_mainroads=True, include_visuals=True):
         (output / d).mkdir(exist_ok=True)
 
     roads, is_p1_flags = load_combined_network(master, include_mainroads=include_mainroads)
+    # Upgrade every road record in-memory to exact HK TPDM lane counts & widths (fixes 3.2 m/lane & toll plazas).
+    for r in roads:
+        spec = compute_hk_road_spec(r)
+        r["width_m"] = spec["width_m"]
+        r["hk_spec"] = spec
     terrain = Terrain(master / "hk_terrain_5m.npz")
-    node_pieces, node_y, _, _ = solve_elevations(roads, terrain)
+    node_pieces, node_y, _, _ = solve_smooth_elevations(roads, terrain)
 
     p1_pieces = [np_item for np_item, flag in zip(node_pieces, is_p1_flags) if flag]
     p1_xy = np.concatenate([pts for _, _, pts, _ in p1_pieces], axis=0)
@@ -1199,12 +1201,16 @@ def build(output, master=MASTER, include_mainroads=True, include_visuals=True):
         p1_km = p2_km = 0.0
         for (idx, cls, pts, refs), is_p1 in zip(node_pieces, is_p1_flags):
             r = roads[idx]
+            spec = r["hk_spec"]
             if is_p1:
                 p1_km += float(r["length_m"]) / 1000.0
             else:
                 p2_km += float(r["length_m"]) / 1000.0
-            pts_xyz = resample_polyline(np.column_stack([pts, [node_y[nr] for nr in refs]]), max_step=18.0)
-            w_m = float(r["width_m"])
+            pts_xyz = resample_and_smooth_polyline(
+                np.column_stack([pts, [node_y[nr] for nr in refs]]),
+                max_step=12.0, xy_iters=2, z_iters=4,
+            )
+            w_m = float(spec["width_m"])
             geom = build_ribbon_geometry(
                 pts_xyz, w_m, origin, cls=cls,
                 has_start_junc=deg[refs[0]] > 2,
@@ -1223,10 +1229,7 @@ def build(output, master=MASTER, include_mainroads=True, include_visuals=True):
                 target[ckey] = _new_chunk_batches(tag)
             b = target[ckey]
             rv, rf = geom["road"]
-            if is_p1:
-                rk = "road_express" if w_m >= 9.5 else "road_ramp"
-            else:
-                rk = "road_main"
+            rk = f"road_{spec['tex_kind']}"
             b[rk].add(rv, rf)
             if is_p1 and cls == "at_grade" and w_m >= 9.5 and r["length_m"] >= 150.0:
                 road_tris_for_spawn.append(rv[rf, :3].astype(float))
@@ -1263,34 +1266,33 @@ def build(output, master=MASTER, include_mainroads=True, include_visuals=True):
         for nm, m in spawns:
             if nm.startswith("AC_TIME_"):
                 m[3, 1] = pit_y
-        pit_batch = MeshBatcher("1PITLANE_SPAWN", "ASPHALT_EXPRESS", visible=False, lodout=2000.0)
+        pit_batch = MeshBatcher("1PITLANE_SPAWN", "ASPHALT_HWY_3", visible=False, lodout=2000.0)
         pit_v, pit_f = make_pit_pad([spawn_pos[0], pit_y + 0.002, spawn_pos[2]], spawn_left, spawn_fwd)
         pit_batch.add(pit_v, pit_f)
         p1_batches[spawn_ckey]["pit"] = pit_batch
         hit = support([spawn_pos[0], pit_y + 0.05, spawn_pos[2]], all_spawn_tris)
         dummies_flat = [(nm, m.astype(np.float32).ravel().tolist()) for nm, m in spawns]
 
-        materials = [
-            ("ASPHALT_EXPRESS", "hk_road_express.dds"),
-            ("ASPHALT_RAMP", "hk_road_ramp.dds"),
-            ("ASPHALT_MAIN", "hk_road_main.dds"),
+        materials = [(f"ASPHALT_{k.upper()}", f"hk_road_{k}.dds") for k in ROAD_TEX_KINDS] + [
             ("CONCRETE", "hk_concrete.dds"),
             ("TUNNEL_LIGHT", "hk_tunnel_light.dds"),
         ]
         mat_settings = {
-            "ASPHALT_EXPRESS": {"shader": "ksPerPixelNM", "normal_texture": "hk_asphalt_nm.dds",
-                                "ambient": 0.48, "diffuse": 0.78, "specular": 0.20, "specular_exp": 46},
-            "ASPHALT_RAMP": {"shader": "ksPerPixelNM", "normal_texture": "hk_asphalt_nm.dds",
-                             "ambient": 0.48, "diffuse": 0.78, "specular": 0.18, "specular_exp": 44},
-            "ASPHALT_MAIN": {"shader": "ksPerPixelNM", "normal_texture": "hk_asphalt_nm.dds",
-                             "ambient": 0.48, "diffuse": 0.76, "specular": 0.16, "specular_exp": 40},
-            "CONCRETE": {"ambient": 0.48, "diffuse": 0.72, "specular": 0.03},
-            "TUNNEL_LIGHT": {"ambient": 1.0, "diffuse": 1.0, "specular": 0.0, "emissive": (3.2, 2.9, 2.4)},
+            f"ASPHALT_{k.upper()}": {
+                "shader": "ksPerPixelNM", "normal_texture": "hk_asphalt_nm.dds",
+                "ambient": 0.48, "diffuse": 0.78,
+                "specular": 0.20 if k.startswith("hwy_") else 0.16,
+                "specular_exp": 46 if k.startswith("hwy_") else 40,
+            }
+            for k in ROAD_TEX_KINDS
         }
-        textures = [(nm, tex_files[nm]) for nm in (
-            "hk_road_express.dds", "hk_road_ramp.dds", "hk_road_main.dds",
-            "hk_asphalt_nm.dds", "hk_concrete.dds", "hk_tunnel_light.dds",
-        )]
+        mat_settings["CONCRETE"] = {"ambient": 0.48, "diffuse": 0.72, "specular": 0.03}
+        mat_settings["TUNNEL_LIGHT"] = {"ambient": 1.0, "diffuse": 1.0, "specular": 0.0, "emissive": (3.2, 2.9, 2.4)}
+        textures = [(f"hk_road_{k}.dds", tex_files[f"hk_road_{k}.dds"]) for k in ROAD_TEX_KINDS] + [
+            ("hk_asphalt_nm.dds", tex_files["hk_asphalt_nm.dds"]),
+            ("hk_concrete.dds", tex_files["hk_concrete.dds"]),
+            ("hk_tunnel_light.dds", tex_files["hk_tunnel_light.dds"]),
+        ]
 
         def _export_group(batches, *, primary_key=None):
             files = []
@@ -1298,11 +1300,11 @@ def build(output, master=MASTER, include_mainroads=True, include_visuals=True):
             ordered = sorted(batches.keys(), key=lambda k: (k != primary_key, k))
             for ckey in ordered:
                 b = batches[ckey]
-                meshes = (
-                    b["road_express"].finalize()
-                    + b["road_ramp"].finalize()
-                    + b["road_main"].finalize()
-                    + (b["pit"].finalize() if "pit" in b else [])
+                meshes = []
+                for k in ROAD_TEX_KINDS:
+                    meshes.extend(b[f"road_{k}"].finalize())
+                meshes.extend(
+                    (b["pit"].finalize() if "pit" in b else [])
                     + b["barrier"].finalize()
                     + b["concrete"].finalize()
                     + b["tunnel_roof"].finalize()

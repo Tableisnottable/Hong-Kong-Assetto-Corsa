@@ -10,6 +10,7 @@ from build_hk_routes_track import (
     make_pit_pad,
     road_class,
 )
+from hk_road_elevation import compute_hk_road_spec, resample_and_smooth_polyline
 
 
 class TestHkRoutesBuilder(unittest.TestCase):
@@ -79,6 +80,28 @@ class TestHkRoutesBuilder(unittest.TestCase):
         self.assertTrue(is_mainroad_candidate({"tags": {"highway": "service", "ref": "8"}}))
         self.assertFalse(is_mainroad_candidate({"tags": {"highway": "residential"}}))
         self.assertFalse(is_mainroad_candidate({"tags": {"highway": "tertiary"}}))
+
+    def test_hk_tpdm_road_spec_fixes_widths_and_toll_plazas(self):
+        # 3-lane expressway = 3 * 3.65 + 1.50 = 12.45 m
+        s3 = compute_hk_road_spec({"tags": {"highway": "trunk", "lanes": "3", "oneway": "yes"}})
+        self.assertEqual((s3["lanes"], s3["tex_kind"]), (3, "hwy_3"))
+        self.assertAlmostEqual(s3["width_m"], 12.45, places=2)
+        # Toll plaza lanes=55 capped at 6 lanes = 23.4 m
+        st = compute_hk_road_spec({"tags": {"highway": "motorway", "lanes": "55", "oneway": "yes"}})
+        self.assertEqual(st["lanes"], 6)
+        self.assertAlmostEqual(st["width_m"], 23.40, places=2)
+        # Two-way mountain road tagged lanes=1 upgraded to 2 opposing lanes (7.9 m)
+        sm = compute_hk_road_spec({"tags": {"highway": "secondary", "lanes": "1"}})
+        self.assertEqual((sm["lanes"], sm["tex_kind"]), (2, "main_2way"))
+        self.assertAlmostEqual(sm["width_m"], 7.90, places=2)
+
+    def test_resample_and_smooth_pins_endpoints_and_reduces_kink(self):
+        pts = np.array([[0.0, 0.0, 0.0], [20.0, 0.0, 5.0], [40.0, 0.0, 0.0]])
+        out = resample_and_smooth_polyline(pts, max_step=10.0, xy_iters=2, z_iters=4)
+        np.testing.assert_allclose(out[0], pts[0], atol=1e-9)
+        np.testing.assert_allclose(out[-1], pts[-1], atol=1e-9)
+        # Peak should be rounded down smoothly below 5.0 m
+        self.assertLess(out[:, 2].max(), 4.5)
 
     def test_pit_pad_faces_up(self):
         v, f = make_pit_pad([1.0, 2.0, 3.0], np.array([0.0, 0.0, -1.0]), np.array([1.0, 0.0, 0.0]))
