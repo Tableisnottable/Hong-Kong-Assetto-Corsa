@@ -1,13 +1,17 @@
 # Hong Kong 1:1 Assetto Corsa project
 
-## Modular Free-Roam Track (`hk_routes_1_to_10`, Phases 1–2 Built — Base Road Network)
+## Modular Free-Roam Track (`hk_routes_1_to_10`, `v0.3.0-sat-pbr-buildings` — Staged, Ready to Install)
 
-To keep loading times fast and hit 60+ FPS at `2560×1440` on RTX 4060 Laptop (`8 GB` VRAM), the project provides a standalone **4-phase modular track** `hk_routes_1_to_10` alongside the existing `hk_full_hong_kong` (`v0.4.6-opt`, untouched):
+To deliver a Google-Maps-like Hong Kong free-roam experience within `8 GB` VRAM on RTX 4060 Laptop, `hk_routes_1_to_10` combines the full road network with compressed official LandsD imagery, lane-marked PBR roads, shared-atlas 3D corridor buildings, and CSP `ext_config.ini`:
 
-- **Phase 1 (`express` layout, built & installed)**: All **10 HK Strategic Routes (`Route 1–10`)** + connecting motorway/trunk links (`5,456` pieces, `578.33 km`), `31` modular KN5s (`58.16 MB`, `566,982` tris, `5` shared textures).
-- **Phase 2 (`main` layout, built & installed)**: Combines Phase 1 with all Hong Kong `primary` / `secondary` + `*_link` main roads (`23,975` pieces, `1,815.21 km` incl. Route Twisk, Clear Water Bay Rd, Hiram's Hwy, Peak Rd, Stanley, HZMB, TM-CLKL & South Lantau), `75` modular KN5s (`130.45 MB`, `1,177,106` tris, `5` shared textures, `4096×4096` minimap at `11.59 m/px`). Shared elevation solve keeps every highway/main-road junction flush; `16%` slope cap on steep mountain roads and `8.5%` on bridge/tunnel ramps. Verified via `scripts/build_hk_routes_track.py`, static KN5/manifest checks, and `scripts/test_hk_routes.py` (`48/48` tests PASS). AC/CSP loaded Phase 1 cleanly in **`5.03 s` (`407` textures)** vs `131.8 s` (`23,810` textures) on unoptimized `v0.4.6`.
-- **Phase 3 (next — visual upgrade pending user choice)**: Road lane markings / PBR normal maps, real LandsD aerial orthophoto ground drape, shared-atlas corridor buildings & landmark bridges/flyovers, bridge piers, and CSP `ext_config.ini` lighting/reflections.
-- **Phase 4 (planned)**: Per-district `tertiary` / `residential` / `service` small-road layouts.
+- **Satellite terrain (`scripts/build_hk_satellite_terrain.py`)**: Official free Hong Kong Lands Department aerial XYZ imagery (`mapapi.geodata.gov.hk`, 8 cm calibrated HK1980↔WGS84 fit), cached locally (`1,472` tiles), packed 1:1 into `2048×2048` BC1 DDS blocks (`7` Z14 whole-HK blocks + `12` Z15 urban-core blocks).
+- **Roads (`scripts/build_hk_routes_track.py`)**: `23,975` pieces (`1,815.21 km`, shared elevation solve), 3-lane expressway / 2-lane ramp / HK double-yellow main-road markings over Poly Haven `asphalt_02` + `ksPerPixelNM` normal map, concrete bridge piers & cap beams, lit enclosed tunnel tubes, and Google-Maps-style satellite `preview.png`.
+- **Corridor 3D buildings (`scripts/build_hk_corridor_buildings.py`)**: **`73,909` buildings** (`46` KN5s, `1,820,750` tris) within `420 m` of roads, extruded with `HIGH` / `MID` / `LOW` LODs using only **4 shared BC1 DDS façade/roof atlases** (instead of `8.39 GB` per-building textures).
+- **CSP `extension/ext_config.ini`**: Hong Kong geolocation (`22.3193°N, 114.1694°E`, UTC+8), reflective harbour water & asphalt specular, dynamic tunnel ceiling lights (`TLIGHT_?`), night skyline window glow (`BLDG_*`), and midday HK `lighting.ini`.
+- **Dual layouts**:
+  - `express` (`Routes 1–10`, `578.33 km`): `78` KN5s, `2,991,574` tris, `388.8 MB`.
+  - `main` (Highways & Main Roads, `1,815.21 km`): `122` KN5s, `3,470,370` tris, `525.4 MB`.
+- **Verification**: Staged manifest (`149` files), `verify_track.scan`, and `48/48` unit tests PASS; awaiting AC close to swap into `content/tracks/hk_routes_1_to_10` and live player FPS/visual test.
 
 ## Earlier Monolithic Delivery (`hk_full_hong_kong`)
 

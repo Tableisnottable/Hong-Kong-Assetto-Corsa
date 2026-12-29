@@ -9,14 +9,20 @@ def pack(fmt,*v):return struct.pack('<'+fmt,*v)
 def string(s):
     b=s.encode('utf-8');return pack('I',len(b))+b
 def dummy(name,children=0,matrix=IDENTITY):return pack('I',1)+string(name)+pack('IB16f',children,1,*matrix)
-def material(name,texture,ambient=.45,diffuse=.65,specular=.03,emissive=0,shader='ksPerPixel',alpha_ref=.5):
-    if shader not in ['ksPerPixel','ksPerPixelAT']:raise ValueError('Unvalidated static shader '+shader)
-    props={'ksAmbient':ambient,'ksDiffuse':diffuse,'ksSpecular':specular,'ksSpecularEXP':15,'ksAlphaRef':alpha_ref,'ksEmissive':emissive}
+def material(name,texture,ambient=.45,diffuse=.65,specular=.03,emissive=0,shader='ksPerPixel',alpha_ref=.5,specular_exp=15,normal_texture=None):
+    if shader not in ['ksPerPixel','ksPerPixelAT','ksPerPixelNM']:raise ValueError('Unvalidated static shader '+shader)
+    props={'ksAmbient':ambient,'ksDiffuse':diffuse,'ksSpecular':specular,'ksSpecularEXP':specular_exp,'ksAlphaRef':alpha_ref,'ksEmissive':emissive}
     b=string(name)+string(shader)+pack('BBII',0,0,0,len(props))
     for k,v in props.items():
         vals=(*v,*([0]*(10-len(v)))) if isinstance(v,(tuple,list)) else (v,*([0]*9))
         b+=string(k)+pack('10f',*vals)
-    return b+pack('I',1)+string('txDiffuse')+pack('I',0)+string(texture)
+    slots=[('txDiffuse',0,texture)]
+    if normal_texture:
+        slots.append(('txNormal',1,normal_texture))
+    out=b+pack('I',len(slots))
+    for sampler,slot,tex in slots:
+        out+=string(sampler)+pack('I',slot)+string(tex)
+    return out
 
 def mesh_arrays(obj):
     mesh=obj.data;mesh.calc_loop_triangles();p=np.empty((len(mesh.vertices),3),dtype='<f4');mesh.vertices.foreach_get('co',p.ravel())
