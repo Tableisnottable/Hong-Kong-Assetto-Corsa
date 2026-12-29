@@ -5,6 +5,7 @@ import unittest
 from build_hk_routes_track import (
     build_ribbon_geometry,
     is_closed_permanent,
+    is_mainroad_candidate,
     is_route_1_10,
     make_pit_pad,
     road_class,
@@ -71,6 +72,13 @@ class TestHkRoutesBuilder(unittest.TestCase):
             v, f = geom[key][0]
             fn = np.cross(v[f, :3][:, 1] - v[f, :3][:, 0], v[f, :3][:, 2] - v[f, :3][:, 0])
             self.assertTrue((fn[:, 1] < 0).all())
+
+    def test_mainroad_candidate_classification(self):
+        self.assertTrue(is_mainroad_candidate({"tags": {"highway": "primary"}}))
+        self.assertTrue(is_mainroad_candidate({"tags": {"highway": "secondary_link"}}))
+        self.assertTrue(is_mainroad_candidate({"tags": {"highway": "service", "ref": "8"}}))
+        self.assertFalse(is_mainroad_candidate({"tags": {"highway": "residential"}}))
+        self.assertFalse(is_mainroad_candidate({"tags": {"highway": "tertiary"}}))
 
     def test_pit_pad_faces_up(self):
         v, f = make_pit_pad([1.0, 2.0, 3.0], np.array([0.0, 0.0, -1.0]), np.array([1.0, 0.0, 0.0]))

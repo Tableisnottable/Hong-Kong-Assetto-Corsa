@@ -38,7 +38,12 @@ from verify_track import scan, support
 TRACK = "hk_routes_1_to_10"
 OUTPUT = ROOT / "release_hk_routes/content/tracks" / TRACK
 VALID_ROUTES = frozenset(str(i) for i in range(1, 11))
-MAX_GRADE = 0.085  # ~8.5% max longitudinal grade across graph-connected nodes
+MAINROAD_HIGHWAYS = frozenset({
+    "motorway", "trunk", "primary", "secondary",
+    "motorway_link", "trunk_link", "primary_link", "secondary_link",
+})
+MAX_GRADE = 0.085  # ~8.5% max grade for bridge/tunnel ramps
+MAX_GRADE_TERRAIN = 0.16  # allow steep HK hill roads (Route Twisk / Peak Rd) to hug 5 m DTM
 CHUNK_M = 6000.0
 MINIMAP_SIZE = 4096
 SEA_Y = 0.0
@@ -52,6 +57,7 @@ SOFFIT_THICK_M = 1.1
 TERRAIN_STEP_M = 60.0
 TERRAIN_CORRIDOR_M = 900.0
 MAX_MESH_TRIS = 6500  # stay well under u16 index limit (65535 verts)
+VERSION_P2 = "0.2.0-routes-and-mainroads"
 
 
 def is_closed_permanent(row):
@@ -79,8 +85,7 @@ def road_class(row):
     return "at_grade"
 
 
-def load_routes_network(master=MASTER, include_mainroads=False):
-    """Collect Routes 1-10 plus connecting motorway/trunk links from the HK master."""
+def _load_all_roads(master=MASTER):
     all_roads = []
     seen = set()
     for rp in sorted((master / "regions").glob("*/roads_grid.json")):
@@ -90,17 +95,17 @@ def load_routes_network(master=MASTER, include_mainroads=False):
                 continue
             seen.add(key)
             all_roads.append(r)
+    return all_roads
 
+
+def _select_phase1_indices(all_roads):
     base = {i for i, r in enumerate(all_roads) if is_route_1_10(r)}
     node_to_conn = defaultdict(list)
     allowed_conn = {"motorway", "trunk", "motorway_link", "trunk_link"}
-    if include_mainroads:
-        allowed_conn |= {"primary", "secondary", "primary_link", "secondary_link"}
     for i, r in enumerate(all_roads):
         if r["tags"].get("highway", "") in allowed_conn:
             for nr in (r["node_refs"][0], r["node_refs"][-1]):
                 node_to_conn[nr].append(i)
-
     selected = set(base)
     frontier = {nr for i in base for nr in (all_roads[i]["node_refs"][0], all_roads[i]["node_refs"][-1])}
     for _ in range(3):
@@ -111,14 +116,34 @@ def load_routes_network(master=MASTER, include_mainroads=False):
                     continue
                 r = all_roads[j]
                 hw = r["tags"].get("highway", "")
-                if include_mainroads or hw in ("motorway_link", "trunk_link") or (
+                if hw in ("motorway_link", "trunk_link") or (
                         hw in ("motorway", "trunk") and not r["tags"].get("ref")):
                     selected.add(j)
                     next_frontier.add(r["node_refs"][0])
                     next_frontier.add(r["node_refs"][-1])
         frontier = next_frontier
+    return selected
 
-    return [all_roads[i] for i in sorted(selected)]
+
+def is_mainroad_candidate(row):
+    return is_route_1_10(row) or row["tags"].get("highway", "") in MAINROAD_HIGHWAYS
+
+
+def load_routes_network(master=MASTER, include_mainroads=False):
+    """Collect Routes 1-10 plus connecting links (or full HK main-road network)."""
+    roads, _ = load_combined_network(master, include_mainroads=include_mainroads)
+    return roads
+
+
+def load_combined_network(master=MASTER, include_mainroads=True):
+    """Return (roads, is_phase1_flags) so Phase 1 and Phase 2 share one elevation solve."""
+    all_roads = _load_all_roads(master)
+    p1 = _select_phase1_indices(all_roads)
+    if include_mainroads:
+        chosen = sorted(i for i, r in enumerate(all_roads) if i in p1 or r["tags"].get("highway", "") in MAINROAD_HIGHWAYS)
+    else:
+        chosen = sorted(p1)
+    return [all_roads[i] for i in chosen], [i in p1 for i in chosen]
 
 
 def solve_elevations(roads, terrain):
@@ -232,24 +257,25 @@ def solve_elevations(roads, terrain):
         if max_chg < 0.02:
             break
 
-    # Edge-wise grade clamping so ramps joining portals/bridges never exceed MAX_GRADE.
+    # Edge-wise grade clamping: strict 8.5% on bridge/tunnel ramps, 16% ceiling on steep mountain roads.
     edges = []
     seen_e = set()
+    grade_sensitive = is_bridge_interior | is_tunnel_interior
     for a, nbs in adj.items():
         for b, ds in nbs:
             e = (a, b) if a < b else (b, a)
             if e not in seen_e:
                 seen_e.add(e)
-                edges.append((a, b, ds))
+                cap = MAX_GRADE if (a in grade_sensitive or b in grade_sensitive) else MAX_GRADE_TERRAIN
+                edges.append((a, b, ds, cap))
     for _ in range(10):
         changed = 0
-        for a, b, ds in edges:
-            max_dy = ds * MAX_GRADE
+        for a, b, ds, cap in edges:
+            max_dy = ds * cap
             diff = y[b] - y[a]
             if abs(diff) > max_dy:
                 adj_step = 0.5 * (abs(diff) - max_dy)
                 sgn = 1.0 if diff > 0 else -1.0
-                # Don't push tunnel below sea floor guard; prefer raising lower end or balancing both.
                 y[a] += sgn * adj_step
                 y[b] -= sgn * adj_step
                 changed += 1
@@ -506,9 +532,9 @@ def make_textures(tex_dir):
     return files
 
 
-def build_corridor_terrain_and_water(node_pieces, node_y, origin, terrain, tex_files, output):
-    """Build a lightweight 60 m-grid terrain skirt within 900 m of highways + sea plane."""
-    # Rasterize highway mask onto 60 m grid.
+def build_corridor_terrain(node_pieces, origin, terrain, tex_files, output, *,
+                           kn5_name, prefix, root_name):
+    """Build a lightweight 60 m-grid terrain skirt within 900 m of the given road pieces."""
     all_pts = np.concatenate([pts for _, _, pts, _ in node_pieces], axis=0)
     minx, miny = all_pts.min(axis=0) - TERRAIN_CORRIDOR_M - 300.0
     maxx, maxy = all_pts.max(axis=0) + TERRAIN_CORRIDOR_M + 300.0
@@ -534,7 +560,6 @@ def build_corridor_terrain_and_water(node_pieces, node_y, origin, terrain, tex_f
 
     dil_r = int(round(TERRAIN_CORRIDOR_M / TERRAIN_STEP_M))
     keep_cell = binary_dilation(road_mask, iterations=dil_r)
-    # Also depress cells immediately beneath at-grade roads so terrain never z-fights tarmac.
     depress = binary_dilation(at_grade_mask, iterations=1)
 
     xs = gx0 + np.arange(nx + 1) * TERRAIN_STEP_M
@@ -543,19 +568,18 @@ def build_corridor_terrain_and_water(node_pieces, node_y, origin, terrain, tex_f
     zz = terrain.height(np.column_stack([xx.ravel(), yy.ravel()])).reshape(xx.shape)
     zz = np.where(np.isfinite(zz), zz, -2.0)
 
-    # Mark vertices next to at-grade roads lowered by 2.2 m so tarmac stays clean on top.
+    # Depress vertices next to at-grade roads by 2.8 m so hillsides never poke through tarmac.
     dep_v = np.zeros_like(zz, dtype=bool)
     dep_v[:-1, :-1] |= depress
     dep_v[:-1, 1:] |= depress
     dep_v[1:, :-1] |= depress
     dep_v[1:, 1:] |= depress
-    zz = np.where(dep_v & (zz > 0.0), zz - 2.2, zz)
+    zz = np.where(dep_v & (zz > 0.0), zz - 2.8, zz)
 
-    # Build quads for kept cells where at least one corner is above -0.5 m.
     ci, cj = np.nonzero(keep_cell)
     above = (zz[ci, cj] > -0.5) | (zz[ci, cj + 1] > -0.5) | (zz[ci + 1, cj] > -0.5) | (zz[ci + 1, cj + 1] > -0.5)
     ci, cj = ci[above], cj[above]
-    batch = MeshBatcher("GROUND_SKIRT", "GROUND", physical=False, lodout=25000.0)
+    batch = MeshBatcher(prefix, "GROUND", physical=False, lodout=25000.0)
     for start in range(0, len(ci), 6000):
         ri, rj = ci[start:start + 6000], cj[start:start + 6000]
         p00 = np.stack([xx[ri, rj] - origin[0], zz[ri, rj], origin[1] - yy[ri, rj]], axis=1)
@@ -563,10 +587,7 @@ def build_corridor_terrain_and_water(node_pieces, node_y, origin, terrain, tex_f
         p11 = np.stack([xx[ri + 1, rj + 1] - origin[0], zz[ri + 1, rj + 1], origin[1] - yy[ri + 1, rj + 1]], axis=1)
         p01 = np.stack([xx[ri + 1, rj] - origin[0], zz[ri + 1, rj], origin[1] - yy[ri + 1, rj]], axis=1)
         pos = np.stack([p00, p10, p11, p01], axis=1).reshape(-1, 3)
-        # Verify outward normal Y > 0
-        e1 = p10 - p00
-        e2 = p11 - p00
-        fn = np.cross(e1, e2)
+        fn = np.cross(p10 - p00, p11 - p00)
         flip = fn[0, 1] < 0
         base = np.arange(len(ri), dtype=np.int32) * 4
         if not flip:
@@ -587,16 +608,18 @@ def build_corridor_terrain_and_water(node_pieces, node_y, origin, terrain, tex_f
         np.add.at(normals, faces[:, 1], tfn)
         np.add.at(normals, faces[:, 2], tfn)
         normals /= np.maximum(np.linalg.norm(normals, axis=1), 1e-8)[:, None]
-        verts = np.hstack([pos, normals, uv]).astype("<f4")
-        batch.add(verts, faces)
+        batch.add(np.hstack([pos, normals, uv]).astype("<f4"), faces)
 
-    ter_kn5 = output / "routes_terrain.kn5"
+    ter_kn5 = output / kn5_name
     export_arrays(ter_kn5, batch.finalize(),
                   [("GROUND", "hk_ground.dds")],
                   [("hk_ground.dds", tex_files["hk_ground.dds"])],
-                  [], root_name="HK_ROUTES_TERRAIN")
+                  [], root_name=root_name)
+    return ter_kn5, (gx0, gy0, nx, ny)
 
-    # Harbour/sea plane at y=0.0 m across entire highway envelope (+4 km margin).
+
+def build_water_plane(bounds_grid, origin, tex_files, output):
+    gx0, gy0, nx, ny = bounds_grid
     wx0, wz0 = (gx0 - origin[0]) - 4000.0, (origin[1] - (gy0 + ny * TERRAIN_STEP_M)) - 4000.0
     wx1, wz1 = (gx0 + nx * TERRAIN_STEP_M - origin[0]) + 4000.0, (origin[1] - gy0) + 4000.0
     wp = np.array([
@@ -605,7 +628,6 @@ def build_corridor_terrain_and_water(node_pieces, node_y, origin, terrain, tex_f
         [wx1, SEA_Y, wz1],
         [wx0, SEA_Y, wz1],
     ], dtype="<f4")
-    # Ensure normal is +Y: cross([1,0,0], [0,0,-1]) = [0,1,0]
     wfaces = np.array([[0, 2, 1], [0, 3, 2]], dtype=np.int32)
     wnorm = np.cross(wp[wfaces[0, 1]] - wp[wfaces[0, 0]], wp[wfaces[0, 2]] - wp[wfaces[0, 0]])
     if wnorm[1] < 0:
@@ -618,7 +640,7 @@ def build_corridor_terrain_and_water(node_pieces, node_y, origin, terrain, tex_f
                   [("WATER", "hk_water.dds")],
                   [("hk_water.dds", tex_files["hk_water.dds"])],
                   [], root_name="HK_ROUTES_WATER")
-    return ter_kn5, wat_kn5
+    return wat_kn5
 
 
 def pick_spawn(node_pieces, roads, node_y, origin):
@@ -704,32 +726,55 @@ def make_pit_pad(center_xyz, left_ac, fwd, *, half_w=2.6, half_l=4.5):
     return np.hstack([pos, normals, uv]).astype("<f4"), faces
 
 
-def draw_minimap(node_pieces, origin, output):
-    """Render a sharp 4096x4096 highway minimap colour-coded by route type."""
+def draw_minimap(node_pieces, origin, map_png, map_ini_path, preview_png, outline_png, *,
+                is_phase1=None):
+    """Render a sharp 4096x4096 minimap with Routes 1-10 highlighted above main roads."""
     all_pts = np.concatenate([pts for _, _, pts, _ in node_pieces], axis=0)
     xz = np.column_stack([all_pts[:, 0] - origin[0], origin[1] - all_pts[:, 1]])
     pad = 1000.0
     minx, minz = xz.min(axis=0) - pad
     maxx, maxz = xz.max(axis=0) + pad
     span = max(maxx - minx, maxz - minz)
-    scale = span / MINIMAP_SIZE  # metres per pixel
+    scale = span / MINIMAP_SIZE
     cx, cz = 0.5 * (minx + maxx), 0.5 * (minz + maxz)
     x0, z0 = cx - 0.5 * span, cz - 0.5 * span
 
     img = Image.new("RGBA", (MINIMAP_SIZE, MINIMAP_SIZE), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
-    colors = {
-        "at_grade": (240, 240, 245, 235),
-        "bridge": (255, 204, 80, 245),
-        "tunnel": (110, 195, 255, 220),
+    p2_colors = {
+        "at_grade": (148, 165, 185, 200),
+        "bridge": (198, 162, 92, 215),
+        "tunnel": (88, 145, 195, 195),
     }
-    for _, cls, pts, _ in node_pieces:
-        px = [((p[0] - origin[0]) - x0) / scale for p in pts]
-        pz = [((origin[1] - p[1]) - z0) / scale for p in pts]
-        coords = list(zip(px, pz))
+    p1_colors = {
+        "at_grade": (245, 245, 250, 245),
+        "bridge": (255, 204, 72, 250),
+        "tunnel": (105, 205, 255, 235),
+    }
+    if is_phase1 is None:
+        is_phase1 = [True] * len(node_pieces)
+
+    # Draw secondary/primary main roads underneath so Routes 1-10 stay razor sharp on top.
+    for (piece, flag) in zip(node_pieces, is_phase1):
+        if flag:
+            continue
+        _, cls, pts, _ = piece
+        coords = [(((p[0] - origin[0]) - x0) / scale, ((origin[1] - p[1]) - z0) / scale) for p in pts]
         if len(coords) >= 2:
-            draw.line(coords, fill=colors[cls], width=3)
-    img.save(output / "map.png")
+            draw.line(coords, fill=p2_colors[cls], width=2)
+    for (piece, flag) in zip(node_pieces, is_phase1):
+        if not flag:
+            continue
+        _, cls, pts, _ = piece
+        coords = [(((p[0] - origin[0]) - x0) / scale, ((origin[1] - p[1]) - z0) / scale) for p in pts]
+        if len(coords) >= 2:
+            draw.line(coords, fill=p1_colors[cls], width=3)
+
+    map_png.parent.mkdir(parents=True, exist_ok=True)
+    map_ini_path.parent.mkdir(parents=True, exist_ok=True)
+    preview_png.parent.mkdir(parents=True, exist_ok=True)
+    outline_png.parent.mkdir(parents=True, exist_ok=True)
+    img.save(map_png)
     map_ini = (
         "[PARAMETERS]\n"
         f"WIDTH={MINIMAP_SIZE}\n"
@@ -741,30 +786,38 @@ def draw_minimap(node_pieces, origin, output):
         f"Z_OFFSET={-z0}\n"
         "DRAWING_SIZE=10\n"
     )
-    (output / "data/map.ini").write_text(map_ini, encoding="utf-8")
-    # Also write preview.png & outline.png for Content Manager.
+    map_ini_path.write_text(map_ini, encoding="utf-8")
     prev = Image.new("RGB", (960, 540), (18, 28, 42))
     thumb = img.resize((520, 520), Image.Resampling.LANCZOS)
     prev.paste(thumb, (220, 10), thumb)
-    prev.save(output / "ui/preview.png")
-    img.resize((1024, 1024), Image.Resampling.LANCZOS).save(output / "ui/outline.png")
+    prev.save(preview_png)
+    img.resize((1024, 1024), Image.Resampling.LANCZOS).save(outline_png)
     return scale
 
 
-def build(output, master=MASTER, include_mainroads=False):
+def _new_chunk_batches(tag):
+    return {
+        "road": MeshBatcher(f"1ROAD_{tag}", "ASPHALT", lodout=18000.0),
+        "barrier": MeshBatcher(f"1WALL_{tag}", "CONCRETE", lodout=6000.0),
+        "concrete": MeshBatcher(f"CONC_{tag}", "CONCRETE", lodout=8000.0),
+        "tunnel_roof": MeshBatcher(f"TROOF_{tag}", "CONCRETE", lodout=6000.0),
+        "lights": MeshBatcher(f"TLIGHT_{tag}", "TUNNEL_LIGHT", lodout=3500.0),
+    }
+
+
+def build(output, master=MASTER, include_mainroads=True):
     output.mkdir(parents=True, exist_ok=True)
-    (output / "data").mkdir(exist_ok=True)
-    (output / "ui").mkdir(exist_ok=True)
-    (output / "ai").mkdir(exist_ok=True)
+    for d in ("data", "ui", "ai"):
+        (output / d).mkdir(exist_ok=True)
 
-    roads = load_routes_network(master, include_mainroads=include_mainroads)
+    roads, is_p1_flags = load_combined_network(master, include_mainroads=include_mainroads)
     terrain = Terrain(master / "hk_terrain_5m.npz")
-    node_pieces, node_y, ter_map, node_xy = solve_elevations(roads, terrain)
+    node_pieces, node_y, _, _ = solve_elevations(roads, terrain)
 
-    all_xy = np.concatenate([pts for _, _, pts, _ in node_pieces], axis=0)
-    origin = np.round(all_xy.mean(axis=0) / 1000.0) * 1000.0
+    p1_pieces = [np_item for np_item, flag in zip(node_pieces, is_p1_flags) if flag]
+    p1_xy = np.concatenate([pts for _, _, pts, _ in p1_pieces], axis=0)
+    origin = np.round(p1_xy.mean(axis=0) / 1000.0) * 1000.0
 
-    # Node degree for barrier end trimming at branches.
     deg = defaultdict(int)
     for _, _, _, refs in node_pieces:
         deg[refs[0]] += 1
@@ -773,15 +826,16 @@ def build(output, master=MASTER, include_mainroads=False):
     with TemporaryDirectory(prefix="hk_routes_tex_") as ttmp:
         tex_files = make_textures(Path(ttmp))
 
-        # Group road pieces into 6 km regional KN5 chunks (modular for future layers).
-        chunk_batches = {}
+        p1_batches, p2_batches = {}, {}
         road_tris_for_spawn = []
-        total_km = 0.0
-        for idx, cls, pts, refs in node_pieces:
+        p1_km = p2_km = 0.0
+        for (idx, cls, pts, refs), is_p1 in zip(node_pieces, is_p1_flags):
             r = roads[idx]
-            total_km += float(r["length_m"]) / 1000.0
-            pts_xyz = np.column_stack([pts, [node_y[nr] for nr in refs]])
-            pts_xyz = resample_polyline(pts_xyz, max_step=18.0)
+            if is_p1:
+                p1_km += float(r["length_m"]) / 1000.0
+            else:
+                p2_km += float(r["length_m"]) / 1000.0
+            pts_xyz = resample_polyline(np.column_stack([pts, [node_y[nr] for nr in refs]]), max_step=18.0)
             geom = build_ribbon_geometry(
                 pts_xyz, float(r["width_m"]), origin, cls=cls,
                 has_start_junc=deg[refs[0]] > 2,
@@ -792,19 +846,16 @@ def build(output, master=MASTER, include_mainroads=False):
             mid = pts.mean(axis=0)
             cx = int(math.floor(mid[0] / CHUNK_M) * CHUNK_M // 1000)
             cy = int(math.floor(mid[1] / CHUNK_M) * CHUNK_M // 1000)
-            ckey = f"routes_e{cx}_n{cy}"
-            if ckey not in chunk_batches:
-                chunk_batches[ckey] = {
-                    "road": MeshBatcher("1ROAD_HWY", "ASPHALT", lodout=18000.0),
-                    "barrier": MeshBatcher("1WALL_HWY", "CONCRETE", lodout=6000.0),
-                    "concrete": MeshBatcher("CONC_HWY", "CONCRETE", lodout=8000.0),
-                    "tunnel_roof": MeshBatcher("TUNNEL_ROOF", "CONCRETE", lodout=6000.0),
-                    "lights": MeshBatcher("TUNNEL_LIGHT", "TUNNEL_LIGHT", lodout=3500.0),
-                }
-            b = chunk_batches[ckey]
+            target = p1_batches if is_p1 else p2_batches
+            prefix = "routes" if is_p1 else "mainroads"
+            tag = f"{'R' if is_p1 else 'M'}_E{cx}_N{cy}"
+            ckey = f"{prefix}_e{cx}_n{cy}"
+            if ckey not in target:
+                target[ckey] = _new_chunk_batches(tag)
+            b = target[ckey]
             rv, rf = geom["road"]
             b["road"].add(rv, rf)
-            if cls == "at_grade" and r["width_m"] >= 9.5 and r["length_m"] >= 120.0:
+            if is_p1 and cls == "at_grade" and r["width_m"] >= 9.5 and r["length_m"] >= 150.0:
                 road_tris_for_spawn.append(rv[rf, :3].astype(float))
             for part_v, part_f in geom.get("bridge_concrete", []):
                 b["concrete"].add(part_v, part_f)
@@ -817,12 +868,11 @@ def build(output, master=MASTER, include_mainroads=False):
             for part_v, part_f in geom.get("tunnel_lights", []):
                 b["lights"].add(part_v, part_f)
 
-        spawns, spawn_pos, spawn_road, spawn_left, spawn_fwd = pick_spawn(node_pieces, roads, node_y, origin)
-        # Put chunk containing spawn first so AC finds AC_PIT_0 immediately.
+        # Pick spawn strictly from Phase 1 expressway so both layouts share the exact same pit/start.
+        spawns, spawn_pos, spawn_road, spawn_left, spawn_fwd = pick_spawn(p1_pieces, roads, node_y, origin)
         spawn_e = spawn_pos[0] + origin[0]
         spawn_n = origin[1] - spawn_pos[2]
         spawn_ckey = f"routes_e{int(math.floor(spawn_e / CHUNK_M) * CHUNK_M // 1000)}_n{int(math.floor(spawn_n / CHUNK_M) * CHUNK_M // 1000)}"
-        # Verify each spawn dummy individually on exported 1ROAD triangles of its chunk.
         all_spawn_tris = np.concatenate(road_tris_for_spawn, axis=0)
         pit_y = None
         for nm, m in spawns:
@@ -837,11 +887,10 @@ def build(output, master=MASTER, include_mainroads=False):
         for nm, m in spawns:
             if nm.startswith("AC_TIME_"):
                 m[3, 1] = pit_y
-        # Add an invisible flush 1PITLANE_SPAWN pad beneath AC_PIT_0 (verify_track checks 1PITLANE*).
         pit_batch = MeshBatcher("1PITLANE_SPAWN", "ASPHALT", visible=False, lodout=2000.0)
         pit_v, pit_f = make_pit_pad([spawn_pos[0], pit_y + 0.002, spawn_pos[2]], spawn_left, spawn_fwd)
         pit_batch.add(pit_v, pit_f)
-        chunk_batches[spawn_ckey]["pit"] = pit_batch
+        p1_batches[spawn_ckey]["pit"] = pit_batch
         hit = support([spawn_pos[0], pit_y + 0.05, spawn_pos[2]], all_spawn_tris)
         dummies_flat = [(nm, m.astype(np.float32).ravel().tolist()) for nm, m in spawns]
 
@@ -856,81 +905,183 @@ def build(output, master=MASTER, include_mainroads=False):
             "TUNNEL_LIGHT": {"ambient": 1.0, "diffuse": 1.0, "specular": 0.0, "emissive": (2.8, 2.5, 2.1)},
         }
         textures = [(nm, tex_files[nm]) for nm in ("hk_asphalt.dds", "hk_concrete.dds", "hk_tunnel_light.dds")]
-        model_files = []
-        total_tris = 0
-        ordered_keys = sorted(chunk_batches.keys(), key=lambda k: (k != spawn_ckey, k))
 
-        for ckey in ordered_keys:
-            b = chunk_batches[ckey]
-            meshes = (
-                b["road"].finalize()
-                + (b["pit"].finalize() if "pit" in b else [])
-                + b["barrier"].finalize()
-                + b["concrete"].finalize()
-                + b["tunnel_roof"].finalize()
-                + b["lights"].finalize()
+        def _export_group(batches, *, primary_key=None):
+            files = []
+            tris = 0
+            ordered = sorted(batches.keys(), key=lambda k: (k != primary_key, k))
+            for ckey in ordered:
+                b = batches[ckey]
+                meshes = (
+                    b["road"].finalize()
+                    + (b["pit"].finalize() if "pit" in b else [])
+                    + b["barrier"].finalize()
+                    + b["concrete"].finalize()
+                    + b["tunnel_roof"].finalize()
+                    + b["lights"].finalize()
+                )
+                if not meshes:
+                    continue
+                kn5_path = output / f"{ckey}.kn5"
+                dummies = dummies_flat if ckey == primary_key else []
+                export_arrays(kn5_path, meshes, materials, textures, dummies,
+                              material_settings=mat_settings, root_name=ckey.upper())
+                ck = scan(kn5_path, require_spawns=(ckey == primary_key))
+                if not ck["passed"]:
+                    raise ValueError(f"{kn5_path.name} failed scan: {ck['errors']}")
+                tris += ck["triangles"]
+                files.append(kn5_path.name)
+            return files, tris
+
+        p1_files, p1_tris = _export_group(p1_batches, primary_key=spawn_ckey)
+        p2_files, p2_tris = _export_group(p2_batches)
+
+        p1_ter, p1_bounds = build_corridor_terrain(
+            p1_pieces, origin, terrain, tex_files, output,
+            kn5_name="routes_terrain.kn5", prefix="GROUND_SKIRT_R", root_name="HK_ROUTES_TERRAIN",
+        )
+        ter_ck = scan(p1_ter, require_spawns=False)
+        if not ter_ck["passed"]:
+            raise ValueError(f"{p1_ter.name} failed scan: {ter_ck['errors']}")
+        p1_ter_tris = ter_ck["triangles"]
+
+        if include_mainroads:
+            p2_ter, water_bounds = build_corridor_terrain(
+                node_pieces, origin, terrain, tex_files, output,
+                kn5_name="main_terrain.kn5", prefix="GROUND_SKIRT_M", root_name="HK_MAIN_TERRAIN",
             )
-            if not meshes:
-                continue
-            kn5_path = output / f"{ckey}.kn5"
-            dummies = dummies_flat if ckey == spawn_ckey else []
-            export_arrays(kn5_path, meshes, materials, textures, dummies,
-                          material_settings=mat_settings, root_name=ckey.upper())
-            ck = scan(kn5_path, require_spawns=(ckey == spawn_ckey))
-            if not ck["passed"]:
-                raise ValueError(f"{kn5_path.name} failed scan: {ck['errors']}")
-            total_tris += ck["triangles"]
-            model_files.append(kn5_path.name)
+            mter_ck = scan(p2_ter, require_spawns=False)
+            if not mter_ck["passed"]:
+                raise ValueError(f"{p2_ter.name} failed scan: {mter_ck['errors']}")
+            p2_ter_tris = mter_ck["triangles"]
+        else:
+            p2_ter, water_bounds, p2_ter_tris = None, p1_bounds, 0
 
-        ter_kn5, wat_kn5 = build_corridor_terrain_and_water(node_pieces, node_y, origin, terrain, tex_files, output)
-        for p in (ter_kn5, wat_kn5):
-            ck = scan(p, require_spawns=False)
-            if not ck["passed"]:
-                raise ValueError(f"{p.name} failed scan: {ck['errors']}")
-            total_tris += ck["triangles"]
-            model_files.append(p.name)
+        wat_kn5 = build_water_plane(water_bounds, origin, tex_files, output)
+        wat_ck = scan(wat_kn5, require_spawns=False)
+        if not wat_ck["passed"]:
+            raise ValueError(f"{wat_kn5.name} failed scan: {wat_ck['errors']}")
+        wat_tris = wat_ck["triangles"]
 
-    write_models_ini(output / "models.ini", model_files)
-    # Reuse AC surfaces.ini & lighting.ini from track_config/data.
+    express_models = p1_files + ["routes_terrain.kn5", "routes_water.kn5"]
+    express_tris = p1_tris + p1_ter_tris + wat_tris
+    express_bytes = sum((output / fn).stat().st_size for fn in express_models)
+
     ref_data = ROOT / "track_config/data"
     for name in ("surfaces.ini", "lighting.ini"):
         shutil.copy2(ref_data / name, output / "data" / name)
-    # Add minimal CSP tunnel lighting emissive tweak? Keep pure clean vanilla + CSP compatible materials.
-    scale = draw_minimap(node_pieces, origin, output)
-    save(output / "ui/ui_track.json", {
+
+    # Express layout (Phase 1 only)
+    for d in ("express/data", "express/ai", "ui/express"):
+        (output / d).mkdir(parents=True, exist_ok=True)
+    write_models_ini(output / "models_express.ini", express_models)
+    for name in ("surfaces.ini", "lighting.ini"):
+        shutil.copy2(ref_data / name, output / "express/data" / name)
+    p1_scale = draw_minimap(
+        p1_pieces, origin,
+        output / "express/map.png", output / "express/data/map.ini",
+        output / "ui/express/preview.png", output / "ui/express/outline.png",
+    )
+    save(output / "ui/express/ui_track.json", {
         "name": "Hong Kong 1:1 - Routes 1–10 (Express Network)",
         "country": "Hong Kong",
         "city": "Hong Kong",
         "run": "Free roam",
         "tags": ["Hong Kong", "highway", "freeroam", "practice"],
         "pitboxes": "1",
-        "length": f"{total_km:.0f} km expressway network",
+        "length": f"{p1_km:.0f} km expressway network",
         "width": "Variable",
         "author": "HK 1:1 Project",
-        "version": "0.1.0-routes-1-10-phase1",
+        "version": VERSION_P2 if include_mainroads else "0.1.0-routes-1-10-phase1",
         "description": (
-            f"Lightweight Phase 1 standalone track covering Hong Kong Strategic Routes 1–10 "
-            f"({total_km:.1f} km incl. motorway/trunk interchange links, {len(model_files)} modular KN5s, "
-            f"{total_tris:,} triangles, 5 shared textures). Includes grade-separated viaducts with concrete "
-            "jersey barriers, enclosed lit tunnel tubes, corridor terrain skirt and sea plane. "
-            "Main roads, shared-atlas buildings/landmarks and small-road district packs follow in Phases 2–4."
+            f"Lightweight Phase 1 layout covering Hong Kong Strategic Routes 1–10 "
+            f"({p1_km:.1f} km incl. motorway/trunk links, {len(express_models)} KN5s, "
+            f"{express_tris:,} triangles, {express_bytes / 1e6:.1f} MB, 5 shared textures). "
+            "Elevation-stitched with the Highways & Main Roads layout."
         ),
     })
+
+    if include_mainroads:
+        main_models = p1_files + p2_files + ["main_terrain.kn5", "routes_water.kn5"]
+        main_tris = p1_tris + p2_tris + p2_ter_tris + wat_tris
+        main_bytes = sum((output / fn).stat().st_size for fn in main_models)
+        for d in ("main/data", "main/ai", "ui/main"):
+            (output / d).mkdir(parents=True, exist_ok=True)
+        write_models_ini(output / "models_main.ini", main_models)
+        write_models_ini(output / "models.ini", main_models)
+        for name in ("surfaces.ini", "lighting.ini"):
+            shutil.copy2(ref_data / name, output / "main/data" / name)
+        main_scale = draw_minimap(
+            node_pieces, origin,
+            output / "main/map.png", output / "main/data/map.ini",
+            output / "ui/main/preview.png", output / "ui/main/outline.png",
+            is_phase1=is_p1_flags,
+        )
+        # Keep root defaults aligned with the combined main-road layout.
+        shutil.copy2(output / "main/map.png", output / "map.png")
+        shutil.copy2(output / "main/data/map.ini", output / "data/map.ini")
+        shutil.copy2(output / "ui/main/preview.png", output / "ui/preview.png")
+        shutil.copy2(output / "ui/main/outline.png", output / "ui/outline.png")
+        main_ui = {
+            "name": "Hong Kong 1:1 - Highways & Main Roads",
+            "country": "Hong Kong",
+            "city": "Hong Kong",
+            "run": "Free roam",
+            "tags": ["Hong Kong", "highway", "mainroads", "freeroam", "practice"],
+            "pitboxes": "1",
+            "length": f"{p1_km + p2_km:.0f} km road network",
+            "width": "Variable",
+            "author": "HK 1:1 Project",
+            "version": VERSION_P2,
+            "description": (
+                f"Phase 1 + Phase 2 standalone track combining Hong Kong Strategic Routes 1–10 "
+                f"({p1_km:.1f} km) with all primary/secondary main roads & links ({p2_km:.1f} km; "
+                f"total {p1_km + p2_km:.1f} km, incl. Route Twisk, Clear Water Bay, Hiram's Hwy, "
+                f"Peak, Stanley, HZMB, TM-CLKL & South Lantau). "
+                f"{len(main_models)} modular KN5s, {main_tris:,} triangles, "
+                f"{main_bytes / 1e6:.1f} MB, 5 shared textures. "
+                "Shared elevation solve keeps every highway/main-road junction flush."
+            ),
+        }
+        save(output / "ui/main/ui_track.json", main_ui)
+        save(output / "ui/ui_track.json", main_ui)
+    else:
+        write_models_ini(output / "models.ini", express_models)
+        shutil.copy2(output / "express/map.png", output / "map.png")
+        shutil.copy2(output / "express/data/map.ini", output / "data/map.ini")
+        shutil.copy2(output / "ui/express/preview.png", output / "ui/preview.png")
+        shutil.copy2(output / "ui/express/outline.png", output / "ui/outline.png")
+        shutil.copy2(output / "ui/express/ui_track.json", output / "ui/ui_track.json")
+        main_models, main_tris, main_bytes, main_scale = express_models, express_tris, express_bytes, p1_scale
+
     shutil.copy2(ROOT / "ATTRIBUTION.md", output / "ATTRIBUTION.md")
-    total_bytes = sum((output / fn).stat().st_size for fn in model_files)
     report = {
         "track": TRACK,
-        "version": "0.1.0-routes-1-10-phase1",
+        "version": VERSION_P2 if include_mainroads else "0.1.0-routes-1-10-phase1",
         "origin_epsg2326": origin.tolist(),
-        "highway_pieces": len(node_pieces),
-        "total_km": round(total_km, 2),
-        "models": model_files,
-        "model_count": len(model_files),
-        "triangles": total_tris,
-        "model_bytes": total_bytes,
+        "phase1_pieces": len(p1_pieces),
+        "phase1_km": round(p1_km, 2),
+        "phase2_pieces": len(node_pieces) - len(p1_pieces),
+        "phase2_km": round(p2_km, 2),
+        "total_pieces": len(node_pieces),
+        "total_km": round(p1_km + p2_km, 2),
+        "layouts": {
+            "express": {
+                "models": express_models,
+                "model_count": len(express_models),
+                "triangles": express_tris,
+                "model_bytes": express_bytes,
+                "minimap_m_per_px": round(p1_scale, 3),
+            },
+            "main": {
+                "model_count": len(main_models),
+                "triangles": main_tris,
+                "model_bytes": main_bytes,
+                "minimap_m_per_px": round(main_scale, 3),
+            } if include_mainroads else None,
+        },
         "shared_textures": 5,
         "minimap_size": MINIMAP_SIZE,
-        "minimap_m_per_px": round(scale, 3),
         "spawn_road_osm_id": spawn_road["osm_id"],
         "spawn_road_name": spawn_road["tags"].get("name", ""),
         "spawn_surface_y_m": round(float(hit["surface_y_m"]), 3),
@@ -948,7 +1099,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--master", type=Path, default=MASTER)
     parser.add_argument("--output", type=Path, default=OUTPUT)
-    parser.add_argument("--include-mainroads", action="store_true")
+    parser.add_argument("--express-only", action="store_true", help="Build only Phase 1 expressways")
     parser.add_argument("--install-root", type=Path, help="Assetto Corsa root to install into")
     args = parser.parse_args()
     if args.install_root:
@@ -960,7 +1111,7 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".hk_routes_") as tmp:
         staged = Path(tmp) / TRACK
-        report = build(staged, master=args.master, include_mainroads=args.include_mainroads)
+        report = build(staged, master=args.master, include_mainroads=not args.express_only)
         publish(staged, args.output)
     if args.install_root:
         publish(args.output, args.install_root / "content/tracks" / TRACK)
