@@ -57,7 +57,7 @@ SOFFIT_THICK_M = 1.1
 TERRAIN_STEP_M = 60.0
 TERRAIN_CORRIDOR_M = 900.0
 MAX_MESH_TRIS = 6500  # stay well under u16 index limit (65535 verts)
-VERSION_P2 = "0.3.0-sat-pbr-buildings"
+VERSION_P2 = "0.4.0-realworld-pass1"
 
 
 def is_closed_permanent(row):
@@ -610,11 +610,16 @@ def _paint_road_markings(base_arr, *, kind):
         for edge in (0.075, 0.925):
             m = np.abs(xs - edge) < 0.0085
             arr[:, m, :] = (232, 232, 226)
-        # Dashed white lane dividers (2 HK dashes per 18 m tile: 4 m paint, 5 m gap)
+        # Dashed white lane dividers (2 HK dashes per 18 m tile: 4 m paint, 5 m gap) + cat's-eye studs
         dash = ((np.arange(h) % (h // 2)) < int(h * 0.22))
+        stud_y = np.zeros(h, dtype=bool)
+        stud_y[h // 4:h // 4 + 5] = True
+        stud_y[3 * h // 4:3 * h // 4 + 5] = True
         for div in (0.36, 0.64):
             m = np.abs(xs - div) < 0.0065
             arr[np.ix_(dash, m)] = (236, 236, 230)
+            ms = np.abs(xs - div) < 0.0045
+            arr[np.ix_(stud_y, ms)] = (255, 212, 108)
     elif kind == "ramp":
         # 2-lane link / slip / dual-carriageway ramp
         for lc in (0.29, 0.71):
@@ -624,17 +629,26 @@ def _paint_road_markings(base_arr, *, kind):
             m = np.abs(xs - edge) < 0.009
             arr[:, m, :] = (232, 232, 226)
         dash = ((np.arange(h) % (h // 2)) < int(h * 0.22))
+        stud_y = np.zeros(h, dtype=bool)
+        stud_y[h // 4:h // 4 + 5] = True
+        stud_y[3 * h // 4:3 * h // 4 + 5] = True
         m = np.abs(xs - 0.50) < 0.007
         arr[np.ix_(dash, m)] = (236, 236, 230)
+        ms = np.abs(xs - 0.50) < 0.0045
+        arr[np.ix_(stud_y, ms)] = (255, 218, 128)
     else:
-        # HK urban/mountain main road: concrete kerbs + solid yellow kerbside lines + white centre dash
+        # HK urban/mountain main road: red/white alternating kerb + double-yellow + white centre dash
         for lc in (0.29, 0.71):
             wear = np.exp(-((xs - (lc - 0.06)) / 0.038) ** 2) + np.exp(-((xs - (lc + 0.06)) / 0.038) ** 2)
             arr *= (1.0 - 0.12 * wear[None, :, None])
-        # Subtle grey concrete kerb band on outer 4.5%
         kerb = (xs < 0.045) | (xs > 0.955)
-        arr[:, kerb, :] = (166, 162, 152)
-        # Subtle red/white kerb accents every 3 m? Keep clean concrete + crisp HK double-yellow no-stopping!
+        stripe = ((np.arange(h) // (h // 8)) % 2) == 0
+        arr[np.ix_(stripe, kerb)] = (182, 178, 168)
+        arr[np.ix_(~stripe, kerb)] = (128, 126, 120)
+        # Subtle red/white kerb edge trim (HK road detail)
+        trim = ((xs >= 0.038) & (xs < 0.047)) | ((xs > 0.953) & (xs <= 0.962))
+        arr[np.ix_(stripe, trim)] = (196, 52, 46)
+        arr[np.ix_(~stripe, trim)] = (224, 222, 216)
         for edge in (0.068, 0.085, 0.915, 0.932):
             m = np.abs(xs - edge) < 0.0052
             arr[:, m, :] = (234, 194, 52)
@@ -692,12 +706,25 @@ def make_textures(tex_dir):
     p = tex_dir / "hk_tunnel_light.dds"
     dds_mips(Image.fromarray(lt), p)
     files["hk_tunnel_light.dds"] = p
-    # 5. Victoria Harbour water
-    w = np.full((256, 256, 3), (26, 64, 88), dtype=np.uint8)
-    w = np.clip(w + rng.normal(0, 5, (256, 256, 1)), 10, 120).astype(np.uint8)
+    # 5. Victoria Harbour water + multi-frequency wave normal map
+    w = np.full((256, 256, 3), (22, 58, 78), dtype=np.uint8)
+    w = np.clip(w + rng.normal(0, 4, (256, 256, 1)), 10, 120).astype(np.uint8)
     p = tex_dir / "hk_water.dds"
     dds_mips(Image.fromarray(w), p)
     files["hk_water.dds"] = p
+    # Tileable sea wave normal map
+    yy_w, xx_w = np.meshgrid(np.linspace(0, 2 * math.pi, 512, endpoint=False),
+                             np.linspace(0, 2 * math.pi, 512, endpoint=False), indexing="ij")
+    hfield = (
+        0.45 * np.sin(xx_w * 3.0 + yy_w * 2.0)
+        + 0.28 * np.sin(xx_w * 7.0 - yy_w * 5.0 + 1.1)
+        + 0.16 * np.cos(xx_w * 13.0 + yy_w * 9.0 + 0.4)
+        + 0.11 * np.sin(xx_w * 21.0 - yy_w * 17.0)
+    )
+    h_u8 = np.clip((hfield * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8)
+    wnm_p = tex_dir / "hk_water_nm.dds"
+    dds_mips(_make_normal_map_from_rgb(Image.fromarray(h_u8), strength=1.8), wnm_p)
+    files["hk_water_nm.dds"] = wnm_p
     return files
 
 
@@ -804,11 +831,21 @@ def build_water_plane(bounds_grid, origin, tex_files, output):
     wn = np.tile([0.0, 1.0, 0.0], (4, 1)).astype("<f4")
     wuv = (wp[:, [0, 2]] / 80.0).astype("<f4")
     wat_kn5 = output / "routes_water.kn5"
+    wat_mat_settings = {
+        "WATER": {
+            "shader": "ksPerPixelNM",
+            "normal_texture": "hk_water_nm.dds",
+            "ambient": 0.55,
+            "diffuse": 0.65,
+            "specular": 0.85,
+            "specular_exp": 140,
+        },
+    }
     export_arrays(wat_kn5,
                   [("SEA_WATER", np.hstack([wp, wn, wuv]), wfaces, "WATER", False, True, 50000.0)],
                   [("WATER", "hk_water.dds")],
-                  [("hk_water.dds", tex_files["hk_water.dds"])],
-                  [], root_name="HK_ROUTES_WATER")
+                  [("hk_water.dds", tex_files["hk_water.dds"]), ("hk_water_nm.dds", tex_files["hk_water_nm.dds"])],
+                  [], material_settings=wat_mat_settings, root_name="HK_ROUTES_WATER")
     return wat_kn5
 
 
@@ -967,8 +1004,45 @@ ACTIVE = 1
 MATERIALS = BLDG_GLASS, BLDG_RESI, BLDG_MIX
 CONDITION = NIGHT_SMOOTH
 KEY_0 = ksEmissive
-VALUE_0 = 0.68, 0.62, 0.48
+VALUE_0 = 0.72, 0.65, 0.50
 OFF_VALUE_0 = 0, 0, 0
+
+[MATERIAL_ADJUSTMENT_4]
+ACTIVE = 1
+MATERIALS = GANTRY_SIGN
+CONDITION = NIGHT_SMOOTH
+KEY_0 = ksEmissive
+VALUE_0 = 0.35, 0.45, 0.35
+OFF_VALUE_0 = 0, 0, 0
+
+[MATERIAL_ADJUSTMENT_5]
+ACTIVE = 1
+MATERIALS = LAMP_HEAD
+CONDITION = NIGHT_SMOOTH
+KEY_0 = ksEmissive
+VALUE_0 = 4.8, 4.4, 3.6
+OFF_VALUE_0 = 0.3, 0.3, 0.3
+
+[LIGHT_SERIES_1]
+ACTIVE = 1
+DESCRIPTION = Highway LED lampposts (Routes 1-10)
+MESHES = LAMP_HEAD_?
+OFFSET = 0, -0.35, 0
+CLUSTER_THRESHOLD = 36
+RANGE = 28
+RANGE_GRADIENT_OFFSET = 0.35
+FADE_AT = 700
+FADE_SMOOTH = 120
+SPOT = 135
+SPOT_SHARPNESS = 0.5
+DIRECTION = 0, -1, 0
+COLOR = 255, 232, 198, 0.90
+SPECULAR_MULT = 0.7
+CONDITION = NIGHT_SMOOTH
+
+[GRASS_FX]
+MASK_MAIN_THRESHOLD = 0.38
+SHAPE_SIZE = 0.55
 """
     (ext_dir / "ext_config.ini").write_text(cfg, encoding="utf-8")
 
@@ -1255,9 +1329,13 @@ def build(output, master=MASTER, include_mainroads=True, include_visuals=True):
         env_tris = 0
         sat_info = {}
         bldg_info = {"files": [], "buildings": 0, "triangles": 0}
+        furn_info = {"files": [], "lampposts": 0, "gantries": 0, "trees": 0, "kn5s": 0, "triangles": 0}
+        lm_info = {"files": [], "triangles": 0}
         if include_visuals:
             from build_hk_satellite_terrain import build_satellite_terrains
             from build_hk_corridor_buildings import build_corridor_buildings
+            from build_hk_street_furniture import build_street_furniture
+            from build_hk_landmarks import build_bridge_landmarks
 
             print("Building whole-HK LandsD satellite terrain (Z14 + urban-core Z15)...")
             sat = build_satellite_terrains(node_pieces, origin, terrain, output)
@@ -1281,6 +1359,23 @@ def build(output, master=MASTER, include_mainroads=True, include_visuals=True):
                     raise ValueError(f"{fn} failed scan: {bck['errors']}")
             bldg_info = {"files": bf, "buildings": bc, "triangles": bt}
             print(f"  Buildings ready: {bc:,} buildings, {len(bf)} KN5s, {bt:,} tris.")
+
+            print("Building HK lampposts, green gantry signs & tropical roadside trees...")
+            ff, fstats = build_street_furniture(node_pieces, is_p1_flags, roads, node_y, origin, terrain, output)
+            for fn in ff:
+                fck = scan(output / fn, require_spawns=False)
+                if not fck["passed"]:
+                    raise ValueError(f"{fn} failed scan: {fck['errors']}")
+            furn_info = {"files": ff, **fstats}
+            print(f"  Furniture ready: {fstats['lampposts']:,} lamps, {fstats['gantries']:,} gantries, {fstats['trees']:,} trees, {fstats['kn5s']} KN5s.")
+
+            print("Building iconic harbour bridge pylons & cables...")
+            lm_kn5, lm_tris = build_bridge_landmarks(origin, output)
+            lck = scan(lm_kn5, require_spawns=False)
+            if not lck["passed"]:
+                raise ValueError(f"{lm_kn5.name} failed scan: {lck['errors']}")
+            lm_info = {"files": [lm_kn5.name], "triangles": lm_tris}
+            print(f"  Landmarks ready: Tsing Ma, Stonecutters, Ting Kau & Kap Shui Mun ({lm_tris:,} tris).")
         else:
             p1_ter, p1_bounds = build_corridor_terrain(
                 p1_pieces, origin, terrain, tex_files, output,
@@ -1299,8 +1394,10 @@ def build(output, master=MASTER, include_mainroads=True, include_visuals=True):
             raise ValueError(f"{wat_kn5.name} failed scan: {wat_ck['errors']}")
         wat_tris = wat_ck["triangles"]
 
-    express_models = p1_files + env_files + ["routes_water.kn5"] + bldg_info["files"]
-    express_tris = p1_tris + env_tris + wat_tris + bldg_info["triangles"]
+    addon_files = bldg_info["files"] + furn_info["files"] + lm_info["files"]
+    addon_tris = bldg_info["triangles"] + furn_info["triangles"] + lm_info["triangles"]
+    express_models = p1_files + env_files + ["routes_water.kn5"] + addon_files
+    express_tris = p1_tris + env_tris + wat_tris + addon_tris
     express_bytes = sum((output / fn).stat().st_size for fn in express_models)
 
     ref_data = ROOT / "track_config/data"
@@ -1343,8 +1440,8 @@ def build(output, master=MASTER, include_mainroads=True, include_visuals=True):
     })
 
     if include_mainroads:
-        main_models = p1_files + p2_files + env_files + ["routes_water.kn5"] + bldg_info["files"]
-        main_tris = p1_tris + p2_tris + env_tris + wat_tris + bldg_info["triangles"]
+        main_models = p1_files + p2_files + env_files + ["routes_water.kn5"] + addon_files
+        main_tris = p1_tris + p2_tris + env_tris + wat_tris + addon_tris
         main_bytes = sum((output / fn).stat().st_size for fn in main_models)
         for d in ("main/data", "main/ai", "ui/main"):
             (output / d).mkdir(parents=True, exist_ok=True)
@@ -1408,6 +1505,8 @@ def build(output, master=MASTER, include_mainroads=True, include_visuals=True):
         "total_km": round(p1_km + p2_km, 2),
         "satellite_terrain": sat_info,
         "corridor_buildings": {"count": bldg_info["buildings"], "kn5s": len(bldg_info["files"]), "triangles": bldg_info["triangles"]},
+        "street_furniture": {k: v for k, v in furn_info.items() if k != "files"},
+        "bridge_landmarks": {"kn5s": len(lm_info["files"]), "triangles": lm_info["triangles"]},
         "layouts": {
             "express": {
                 "model_count": len(express_models),

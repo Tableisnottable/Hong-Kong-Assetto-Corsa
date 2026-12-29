@@ -1,17 +1,21 @@
 # Hong Kong 1:1 Assetto Corsa project
 
-## Modular Free-Roam Track (`hk_routes_1_to_10`, `v0.3.0-sat-pbr-buildings` — Staged, Ready to Install)
+## Modular Free-Roam Track (`hk_routes_1_to_10`, `v0.4.0-realworld-pass1` + `realworld` 3D Layout — Installed Live)
 
-To deliver a Google-Maps-like Hong Kong free-roam experience within `8 GB` VRAM on RTX 4060 Laptop, `hk_routes_1_to_10` combines the full road network with compressed official LandsD imagery, lane-marked PBR roads, shared-atlas 3D corridor buildings, and CSP `ext_config.ini`:
+To deliver a real-world Hong Kong free-roam experience within `8 GB` VRAM on RTX 4060 Laptop, `hk_routes_1_to_10` combines the full road network with compressed official LandsD imagery, lane-marked PBR roads, street furniture, harbour bridge landmarks, shared-atlas 3D corridor buildings, an optional real-scanned LandsD 3D urban-core overlay, and CSP `ext_config.ini`:
 
-- **Satellite terrain (`scripts/build_hk_satellite_terrain.py`)**: Official free Hong Kong Lands Department aerial XYZ imagery (`mapapi.geodata.gov.hk`, 8 cm calibrated HK1980↔WGS84 fit), cached locally (`1,472` tiles), packed 1:1 into `2048×2048` BC1 DDS blocks (`7` Z14 whole-HK blocks + `12` Z15 urban-core blocks).
-- **Roads (`scripts/build_hk_routes_track.py`)**: `23,975` pieces (`1,815.21 km`, shared elevation solve), 3-lane expressway / 2-lane ramp / HK double-yellow main-road markings over Poly Haven `asphalt_02` + `ksPerPixelNM` normal map, concrete bridge piers & cap beams, lit enclosed tunnel tubes, and Google-Maps-style satellite `preview.png`.
-- **Corridor 3D buildings (`scripts/build_hk_corridor_buildings.py`)**: **`73,909` buildings** (`46` KN5s, `1,820,750` tris) within `420 m` of roads, extruded with `HIGH` / `MID` / `LOW` LODs using only **4 shared BC1 DDS façade/roof atlases** (instead of `8.39 GB` per-building textures).
-- **CSP `extension/ext_config.ini`**: Hong Kong geolocation (`22.3193°N, 114.1694°E`, UTC+8), reflective harbour water & asphalt specular, dynamic tunnel ceiling lights (`TLIGHT_?`), night skyline window glow (`BLDG_*`), and midday HK `lighting.ini`.
-- **Dual layouts**:
-  - `express` (`Routes 1–10`, `578.33 km`): `78` KN5s, `2,991,574` tris, `388.8 MB`.
-  - `main` (Highways & Main Roads, `1,815.21 km`): `122` KN5s, `3,470,370` tris, `525.4 MB`.
-- **Verification**: Staged manifest (`149` files), `verify_track.scan`, and `48/48` unit tests PASS; awaiting AC close to swap into `content/tracks/hk_routes_1_to_10` and live player FPS/visual test.
+- **Satellite terrain (`scripts/build_hk_satellite_terrain.py`)**: Official free Hong Kong Lands Department aerial XYZ imagery (`mapapi.geodata.gov.hk`, calibrated HK1980↔WGS84 fit), cached locally (`1,472` tiles), packed 1:1 into `2048×2048` BC1 DDS blocks (`7` Z14 whole-HK blocks + `12` Z15 urban-core blocks, `~50.7 MB` GPU VRAM).
+- **Roads & water (`scripts/build_hk_routes_track.py`)**: `23,975` pieces (`1,815.21 km`, shared elevation solve), 3-lane expressway / 2-lane ramp / HK double-yellow + red/white kerb main-road markings over Poly Haven `asphalt_02` + cat's-eye studs + `ksPerPixelNM` normal map, concrete bridge piers & cap beams, lit enclosed tunnel tubes, and normal-mapped Victoria Harbour water (`hk_water_nm.dds`).
+- **Street furniture & landmarks (`scripts/build_hk_street_furniture.py`, `scripts/build_hk_landmarks.py`)**: `10,556` HK curved-arm LED lampposts, `149` dark-green bilingual overhead gantry signs (left-to-right readable on both faces), `13,983` dense Poly Haven banyan/camphor cutout trees (`ksPerPixelAT`), and surveyed pylons/cables for **Tsing Ma (`206 m`), Stonecutters (`298 m`), Ting Kau (3 pylons) & Kap Shui Mun (`150 m`)** bridges.
+- **Corridor 3D buildings (`scripts/build_hk_corridor_buildings.py`)**: **`73,909` buildings** (`46` KN5s, `1,820,750` tris) within `420 m` of roads using only **4 shared BC1 DDS façade/roof atlases** (`0.54 MB` GPU VRAM).
+- **Real-World 3D overlay (`scripts/build_hk_realworld_overlay.py`)**: Shifts all `11` optimized official LandsD 3D photo-textured urban building zones (`17,861` meshes, `1.54 GB`: Central, Wan Chai, TST, Causeway Bay, Hung Hom, Kwai Chung, Tsuen Wan, Tsing Yi, Aberdeen, Quarry Bay, Sha Tin, Yuen Long) into the `realworld` layout.
+- **CSP `extension/ext_config.ini`**: Hong Kong geolocation (`22.3193°N, 114.1694°E`, UTC+8), reflective harbour water & asphalt specular, dynamic tunnel (`TLIGHT_?`) & highway LED (`LAMP_HEAD_?`) lights, night skyline window glow (`BLDG_*`), retroreflective gantries, and `[GRASS_FX]`.
+- **3 Selectable AC Layouts (all verified in live AC folder)**:
+  - `express` (`Routes 1–10`, `578.33 km`): `125` KN5s, `3,399,532` tris, `447.9 MB`, `54.20 MB` unique GPU VRAM.
+  - `main` (Highways & Main Roads, `1,815.21 km`): `169` KN5s, `3,878,328` tris, `584.5 MB`, `54.20 MB` unique GPU VRAM.
+  - `realworld` (Main Roads + `11` real LandsD 3D zones): `169` KN5s, **`2.10 GB`** on disk (replacing `11` procedural chunks).
+- **Content Manager OOM Fix**: Downscaled live `hk_full_hong_kong` `map.png` & `full/map.png` from `16,384×16,384` (`1,074 MB` decoded RGBA, crashing 32-bit `AcManager`) to `4,096×4,096` (`67 MB`), preserving `16K` masters in `release_hong_kong_map/` and `gis/track_backups/20261230_pre_cm_oom_fix/`.
+- **Verification**: Live manifests PASS (`215` files on `hk_routes_1_to_10`), `verify_track.scan` PASS, `48/48` unit tests PASS; live in-game FPS/visual test pending player launch.
 
 ## Earlier Monolithic Delivery (`hk_full_hong_kong`)
 
