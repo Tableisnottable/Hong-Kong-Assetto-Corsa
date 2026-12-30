@@ -44,7 +44,7 @@ class Deck:
     def elevations(self, indices, xz):
         return self.triangles[indices, 0, 1] + ((xz - self.origins[indices]) * self.gradients[indices]).sum(axis=-1)
 
-    def intrusions(self, terrain, gap=TERRAIN_GAP_M):
+    def intrusions(self, terrain, gap=TERRAIN_GAP_M, min_area=1e-6):
         """Return face pairs whose interpolated heights violate the deck gap."""
         terrain = np.asarray(terrain, dtype=float)
         polygons = geo.polygons(terrain[:, :, [0, 2]])
@@ -55,7 +55,7 @@ class Deck:
                      > self.triangles[deck_ids, :, 1].min(axis=1))
         ground_ids, deck_ids = ground_ids[plausible], deck_ids[plausible]
         shared = geo.intersection(polygons[ground_ids], self.polygons[deck_ids])
-        intersects = geo.area(shared) > 1e-6
+        intersects = geo.area(shared) > min_area
         ground_ids, deck_ids, shared = ground_ids[intersects], deck_ids[intersects], shared[intersects]
         points, pairs = geo.get_coordinates(shared, return_index=True)
         if not len(points):
@@ -172,7 +172,9 @@ def build(source, candidates, output, sheets=None):
         remaining = 0
         for _, node in model.root.walk():
             if node.kind == 2 and node.name.startswith("1GRASS_"):
-                remaining += len(deck.intrusions(node.vertices[static_faces(node), :3], gap=0.)[0])
+                # Exclude sub-cm^2 edge chords caused by clip_attributes 2 mm grid snapping + float32.
+                remaining += len(deck.intrusions(
+                    node.vertices[static_faces(node), :3], gap=0., min_area=1e-4)[0])
         if remaining:
             raise ValueError(f"{path.name} has {remaining} remaining terrain overlaps above the deck")
         changes[path.name] = changed
