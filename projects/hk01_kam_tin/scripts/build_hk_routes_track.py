@@ -62,7 +62,7 @@ SOFFIT_THICK_M = 1.1
 TERRAIN_STEP_M = 60.0
 TERRAIN_CORRIDOR_M = 900.0
 MAX_MESH_TRIS = 6500  # stay well under u16 index limit (65535 verts)
-VERSION_P2 = "0.5.0-smooth-xyz-tpdm-widths"
+VERSION_P2 = "0.6.0-ib1000-spawns"
 ROAD_TEX_KINDS = (
     "hwy_1", "hwy_2", "hwy_3", "hwy_4", "hwy_5", "hwy_6",
     "main_1", "main_2", "main_3", "main_4", "main_5", "main_2way",
@@ -934,10 +934,10 @@ def write_ext_config(output):
     ext_dir = output / "extension"
     ext_dir.mkdir(parents=True, exist_ok=True)
     cfg = """[BASIC]
-; Exact Hong Kong geolocation & UTC+8 fixes CSP winter sunset bug
+; Exact Hong Kong geolocation & IANA TZ (fixes CSP winter sunset & sanity-check bug)
 LATITUDE = 22.3193
 LONGITUDE = 114.1694
-TIMEZONE = 8
+TIMEZONE = Asia/Hong_Kong
 ALLOW_ADJUSTMENTS = 1
 
 [LIGHT_POLLUTION]
@@ -1425,6 +1425,7 @@ def build(output, master=MASTER, include_mainroads=True, include_visuals=True):
         "name": "Hong Kong 1:1 - Routes 1–10 (Express Network)",
         "country": "Hong Kong",
         "city": "Hong Kong",
+        "geotags": ["22.3193", "114.1694"],
         "run": "Free roam",
         "tags": ["Hong Kong", "highway", "freeroam", "practice"],
         "pitboxes": "1",
@@ -1466,6 +1467,7 @@ def build(output, master=MASTER, include_mainroads=True, include_visuals=True):
             "name": "Hong Kong 1:1 - Highways & Main Roads",
             "country": "Hong Kong",
             "city": "Hong Kong",
+            "geotags": ["22.3193", "114.1694"],
             "run": "Free roam",
             "tags": ["Hong Kong", "highway", "mainroads", "freeroam", "practice"],
             "pitboxes": "1",

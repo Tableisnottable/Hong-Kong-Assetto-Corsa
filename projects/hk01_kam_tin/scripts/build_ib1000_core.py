@@ -36,7 +36,7 @@ from build_hong_kong_tracks import MASTER, Terrain
 from build_hk_routes_track import load_combined_network
 from build_hk_street_furniture import _FurnBatch, make_furniture_textures
 from collect_build_data import ROOT, digest
-from hk_road_elevation import compute_hk_road_spec
+from hk_road_elevation import compute_hk_road_spec, road_class_of
 from kn5_test_writer import export_arrays
 from package_hong_kong_map import verify_manifest, write_models_ini
 from prepare_route_scenery import dds_mips
@@ -231,17 +231,24 @@ def parse_sheet_zip(zp: Path):
     return kerbs, centrelines, spots, lamps, trees
 
 
-def build_ib1000_core(*, install_live=True):
+def build_ib1000_core(*, install_live=True, cached_only=False):
     sheets = select_hub_sheets()
-    print(f"Downloading/reading {len(sheets)} official LandsD iB1000 GML sheets (KC/TW/TY + Harbour)...")
     zips = []
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        futs = [ex.submit(_download_sheet, r) for r in sheets]
-        for fut in as_completed(futs):
-            row, zp, ok = fut.result()
-            if ok:
-                zips.append((row, zp))
-    print(f"  Available iB1000 zips: {len(zips)}/{len(sheets)}")
+    if cached_only:
+        for r in sheets:
+            zp = CACHE_DIR / f"ib1000_{r['sheet']}.zip"
+            if zp.is_file() and zp.stat().st_size > 1000:
+                zips.append((r, zp))
+        print(f"Using cached LandsD iB1000 zips: {len(zips)}/{len(sheets)}", flush=True)
+    else:
+        print(f"Downloading/reading {len(sheets)} official LandsD iB1000 GML sheets (KC/TW/TY + Harbour)...", flush=True)
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            futs = [ex.submit(_download_sheet, r) for r in sheets]
+            for fut in as_completed(futs):
+                row, zp, ok = fut.result()
+                if ok:
+                    zips.append((row, zp))
+        print(f"  Available iB1000 zips: {len(zips)}/{len(sheets)}", flush=True)
 
     hub_kerbs = {"kc_tw_ty": [], "harbour": []}
     hub_centres = {"kc_tw_ty": [], "harbour": []}
@@ -303,13 +310,18 @@ def build_ib1000_core(*, install_live=True):
     # Build additive AC KN5: surveyed LPO lampposts, TE/OVT trees & RM/NB concrete kerb edge strips!
     roads, _ = load_combined_network(MASTER, include_mainroads=True)
     road_clr = []
+    road_int = []
     for r in roads:
         pts = np.asarray(r.get("xy", []), dtype=float)
         if len(pts) < 2:
             continue
         spec = compute_hk_road_spec(r)
-        road_clr.append(LineString(pts).buffer(spec["half_w"] + 0.6, cap_style=2, join_style=2))
+        line = LineString(pts)
+        road_clr.append(line.buffer(spec["half_w"] + 0.6, cap_style=2, join_style=2))
+        if road_class_of(r) == "at_grade":
+            road_int.append(line.buffer(max(1.2, spec["half_w"] - 0.55), cap_style=2, join_style=2))
     clr_tree = STRtree(road_clr)
+    int_tree = STRtree(road_int)
 
     pole_b = _FurnBatch("IB_POLE", "STEEL", 950.0)
     lamp_b = _FurnBatch("IB_LAMP_HEAD", "LAMP_HEAD", 1300.0)
@@ -355,7 +367,9 @@ def build_ib1000_core(*, install_live=True):
         kept_trees += 1
 
     # Real surveyed RM/NB kerb edge strips (0.24 m tall subtle concrete edge defining roundabouts & islands!)
+    # Filter out any kerb segment sitting inside v0.5.0+ at-grade road interiors (half_w - 0.55 m).
     kerb_segs = 0
+    kerb_dropped = 0
     for hub in ("kc_tw_ty", "harbour"):
         for ttype, coords in hub_kerbs[hub]:
             if ttype not in ("RM", "NB") or len(coords) < 2:
@@ -368,13 +382,23 @@ def build_ib1000_core(*, install_live=True):
                 sl = float(np.linalg.norm(d))
                 if sl < 0.8 or sl > 120.0:
                     continue
-                tan = d / sl
-                fwd_ac = np.array([tan[0], 0.0, -tan[1]])
-                left_ac = np.array([fwd_ac[2], 0.0, -fwd_ac[0]])
                 mid_en = 0.5 * (a + b)
                 mid_y = 0.5 * (float(zs[k]) + float(zs[k + 1]))
                 if mid_y <= 0.5:
                     continue
+                # Reject segments whose centre or quarter-points lie inside any at-grade carriageway.
+                q1_en = 0.75 * a + 0.25 * b
+                q3_en = 0.25 * a + 0.75 * b
+                if (
+                    len(int_tree.query(Point(mid_en[0], mid_en[1]), predicate="intersects")) > 0
+                    or len(int_tree.query(Point(q1_en[0], q1_en[1]), predicate="intersects")) > 0
+                    or len(int_tree.query(Point(q3_en[0], q3_en[1]), predicate="intersects")) > 0
+                ):
+                    kerb_dropped += 1
+                    continue
+                tan = d / sl
+                fwd_ac = np.array([tan[0], 0.0, -tan[1]])
+                left_ac = np.array([fwd_ac[2], 0.0, -fwd_ac[0]])
                 c_ac = np.array([mid_en[0] - AC_ORIGIN[0], 0.0, AC_ORIGIN[1] - mid_en[1]])
                 kerb_b.add_prism(c_ac, 0.14, sl * 0.5, mid_y - 0.15, mid_y + 0.24, left_ac, fwd_ac)
                 kerb_segs += 1
@@ -459,6 +483,7 @@ CONDITION = NIGHT_SMOOTH
         "surveyed_lamps_kept": kept_lamps,
         "surveyed_trees_kept": kept_trees,
         "surveyed_kerb_segments": kerb_segs,
+        "kerbs_dropped_inside_road": kerb_dropped,
         "kn5_mb": round(kn5_out.stat().st_size / 1e6, 2),
         "triangles": res["triangles"],
         "gpu_vram_mb": round(ck["texture_gpu_payload_bytes"] / (1024 * 1024), 2),
@@ -468,12 +493,13 @@ CONDITION = NIGHT_SMOOTH
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--no-install", action="store_true")
+    p.add_argument("--cached-only", action="store_true")
     args = p.parse_args()
     if not args.no_install:
         running = subprocess.check_output(["tasklist", "/FO", "CSV", "/NH"], text=True)
         if '"acs.exe"' in running.lower() or '"acs_x86.exe"' in running.lower():
             p.error("Close Assetto Corsa before installing")
-    print(json.dumps(build_ib1000_core(install_live=not args.no_install), indent=2))
+    print(json.dumps(build_ib1000_core(install_live=not args.no_install, cached_only=args.cached_only), indent=2))
 
 
 if __name__ == "__main__":

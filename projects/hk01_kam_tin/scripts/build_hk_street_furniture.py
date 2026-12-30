@@ -226,8 +226,9 @@ class _FurnBatch:
         return self.chunks
 
 
-def build_street_furniture(node_pieces, is_p1_flags, roads, node_y, origin, terrain, output):
+def build_street_furniture(node_pieces, is_p1_flags, roads, node_y, origin, terrain, output, *, skip_lamp_boxes=None):
     """Export additive furniture_e{x}_n{y}.kn5 chunks (lampposts, gantries, trees)."""
+    skip_lamp_boxes = skip_lamp_boxes or []
     road_clr_polys = []
     for idx, cls, pts, _ in node_pieces:
         if len(pts) < 2:
@@ -286,6 +287,8 @@ def build_street_furniture(node_pieces, is_p1_flags, roads, node_y, origin, terr
                 side = 1.0 if (k % 2 == 0) else -1.0
                 base_e = p[0] - side * tan[1] * (half_w + 0.45)
                 base_n = p[1] + side * tan[0] * (half_w + 0.45)
+                if any(x0 <= base_e <= x1 and y0 <= base_n <= y1 for x0, y0, x1, y1 in skip_lamp_boxes):
+                    continue
                 cb = get_chunk(base_e, base_n)
                 c_ac = np.array([base_e - origin[0], 0.0, origin[1] - base_n])
                 y_bot = float(p[2]) - 0.15
