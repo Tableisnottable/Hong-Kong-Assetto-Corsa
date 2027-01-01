@@ -9,7 +9,8 @@ from PIL import Image
 from shapely.geometry import box, mapping
 
 from build_hong_kong_tracks import as_mesh
-from build_official_buildings import (IMPORT_ORIGIN, projected_building_footprint,
+from build_official_buildings import (IMPORT_ORIGIN, _reusable_from_previous,
+                                      projected_building_footprint,
                                       select_replacements, source_buildings, textured_attributes)
 from authored_vegetation import canopy_peaks, tree_variant
 from kn5_test_writer import export_arrays
@@ -270,6 +271,49 @@ class OfficialBuildingTests(unittest.TestCase):
             self.assertAlmostEqual(float(wall_uv[1, 0] - wall_uv[0, 0]), 10. / 24., places=5)
             # Horizontal roof vertices must stay on the concrete slab band instead of windows.
             np.testing.assert_allclose(roof_uv[:, 1], .016, atol=1e-6)
+
+    def test_reusable_from_previous_only_keeps_unaffected_regions(self):
+        from collect_build_data import digest
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            extracted = root / "extracted"
+            for sheet in ("S1", "S2"):
+                (extracted / sheet / "BUILDING/B1").mkdir(parents=True)
+            (root / "prepared_sources.json").write_text(json.dumps({
+                "tiles": [
+                    {"sheet": "S1", "bounds_epsg2326": [[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]]},
+                    {"sheet": "S2", "bounds_epsg2326": [[200, 0], [300, 0], [300, 100], [200, 100], [200, 0]]},
+                ]
+            }), encoding="utf-8")
+            m1, m2 = root / "r1.kn5", root / "r2.kn5"
+            m1.write_bytes(b"reg1")
+            m2.write_bytes(b"reg2")
+            regions = [
+                {"id": "hk_full_r1", "model": m1, "bounds": [0, 0, 150, 150]},
+                {"id": "hk_full_r2", "model": m2, "bounds": [180, 0, 350, 150]},
+            ]
+            prev = root / "prev"
+            prev.mkdir()
+            (prev / "official_hk_full_r1.kn5").write_bytes(b"k1")
+            (prev / "official_hk_full_r2.kn5").write_bytes(b"k2")
+            (prev / "prepared.json").write_text(json.dumps({
+                "origin_epsg2326": ORIGIN.tolist(),
+                "textured_source_folders": [str(extracted)],
+                "textured_source_sheets": ["S1"],
+                "models": [
+                    {"region": "hk_full_r1", "file": "official_hk_full_r1.kn5", "source_kn5_sha256": digest(m1)},
+                    {"region": "hk_full_r2", "file": "official_hk_full_r2.kn5", "source_kn5_sha256": digest(m2)},
+                ],
+                "buildings": [], "skipped": [],
+            }), encoding="utf-8")
+            (prev / "hk_full_manifest.json").write_text(json.dumps({
+                "track": "official_buildings",
+                "files": {p.name: digest(p) for p in prev.iterdir() if p.is_file()},
+            }), encoding="utf-8")
+            reusable, _, current_sheets, _ = _reusable_from_previous(prev, regions, [extracted])
+            self.assertEqual(current_sheets, {"S1", "S2"})
+            # S2 is newly added and intersects r2, so only r1 is reusable.
+            self.assertEqual(set(reusable), {"hk_full_r1"})
 
 
 if __name__ == "__main__":

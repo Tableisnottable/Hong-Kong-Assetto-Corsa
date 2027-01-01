@@ -40,12 +40,20 @@ def projected_building_footprint(triangles):
     return geo.union_all(polygons[geo.area(polygons) > 1e-6], grid_size=.002)
 
 
-def source_buildings(folders, regions, textured_folders=()):
+def source_buildings(folders, regions, textured_folders=(), *, allowed_sheets=None, sheet_boxes=None):
     """Import complete native models and retain hashes of their dependencies."""
-    clean_paths = sorted({p.resolve() for folder in folders
-                         for p in folder.glob("nontextured_models_*/BUILDING/*/*.gltf")})
-    textured_paths = sorted({p.resolve() for folder in textured_folders
-                            for p in folder.glob("*/BUILDING/*/*.gltf")})
+    clean_paths = sorted({
+        p.resolve() for folder in folders
+        for p in folder.glob("nontextured_models_*/BUILDING/*/*.gltf")
+        if allowed_sheets is None or sheet_boxes is None
+        or p.parents[2].name.removeprefix("nontextured_models_") not in sheet_boxes
+        or p.parents[2].name.removeprefix("nontextured_models_") in allowed_sheets
+    })
+    textured_paths = sorted({
+        p.resolve() for folder in textured_folders
+        for p in folder.glob("*/BUILDING/*/*.gltf")
+        if allowed_sheets is None or p.relative_to(folder).parts[0] in allowed_sheets
+    })
     # Prefer the complete textured source for a model when its data are usable.
     # Failed texture/material checks leave the clean model available for import.
     paths = textured_paths + clean_paths
@@ -227,9 +235,78 @@ def textured_attributes(part):
                            uv), axis=2).reshape(-1, 8).astype("<f4")
 
 
-def build(folders, regions, output, textured_folders=(), texture_cache=None, master=MASTER):
+def _reusable_from_previous(reuse_from, regions, textured_folders):
+    """Return verified regional KN5 metadata that cannot be affected by new sheets."""
+    current_sheets = {p.name for tf in textured_folders for p in tf.iterdir() if p.is_dir()}
+    sheet_boxes = {}
+    for tf in textured_folders:
+        ps_path = tf.parent / "prepared_sources.json"
+        if ps_path.is_file():
+            for tile in read(ps_path).get("tiles", []):
+                pts = np.asarray(tile["bounds_epsg2326"], dtype=float)
+                sheet_boxes[tile["sheet"]] = box(pts[:, 0].min(), pts[:, 1].min(), pts[:, 0].max(), pts[:, 1].max())
+    if reuse_from is None:
+        return {}, None, current_sheets, sheet_boxes
+    verify_manifest(reuse_from)
+    prev = read(reuse_from / "prepared.json")
+    if prev.get("origin_epsg2326") != ORIGIN.tolist():
+        return {}, None, current_sheets, sheet_boxes
+    expected_folders = [p.relative_to(ROOT).as_posix() if p.is_relative_to(ROOT) else str(p)
+                        for p in textured_folders]
+    if prev.get("textured_source_folders") != expected_folders:
+        return {}, None, current_sheets, sheet_boxes
+    if "textured_source_sheets" in prev:
+        prev_sheets = set(prev["textured_source_sheets"])
+    else:
+        prev_sheets = {
+            row["source"].split("/")[3] for row in prev.get("buildings", [])
+            if row.get("source", "").startswith("source/full_map_visualisation/extracted/")
+        }
+    new_sheets = current_sheets - prev_sheets
+    if not prev_sheets or any(sheet not in sheet_boxes for sheet in new_sheets):
+        return {}, None, current_sheets, sheet_boxes
+    dirty_boxes = [sheet_boxes[sheet] for sheet in new_sheets]
+    region_map = {row["id"]: row for row in regions}
+    reusable = {}
+    for model_row in prev.get("models", []):
+        rid = model_row["region"]
+        reg = region_map.get(rid)
+        if reg is None:
+            continue
+        if digest(reg["model"]) != model_row["source_kn5_sha256"]:
+            continue
+        if any(box(*reg["bounds"]).intersects(db) for db in dirty_boxes):
+            continue
+        if not (reuse_from / model_row["file"]).is_file():
+            continue
+        reusable[rid] = model_row
+    return reusable, prev, current_sheets, sheet_boxes
+
+
+def build(folders, regions, output, textured_folders=(), texture_cache=None, master=MASTER, reuse_from=None):
     output.mkdir()
-    grouped, skipped, source_count = source_buildings(folders, regions, textured_folders)
+    reusable, prev_prepared, current_sheets, sheet_boxes = _reusable_from_previous(
+        reuse_from, regions, textured_folders)
+    active_regions = [row for row in regions if row["id"] not in reusable]
+    allowed_sheets = None
+    if reusable and active_regions and current_sheets and all(s in sheet_boxes for s in current_sheets):
+        allowed_sheets = {
+            s for s in current_sheets
+            if any(box(*row["bounds"]).intersects(sheet_boxes[s]) for row in active_regions)
+        }
+    if active_regions:
+        grouped, skipped, active_source_count = source_buildings(
+            folders, active_regions, textured_folders,
+            allowed_sheets=allowed_sheets, sheet_boxes=sheet_boxes if allowed_sheets is not None else None)
+    else:
+        grouped, skipped, active_source_count = defaultdict(list), [], 0
+    total_source_count = sum(
+        1 for _ in {
+            *{p.resolve() for folder in folders for p in folder.glob("nontextured_models_*/BUILDING/*/*.gltf")},
+            *{p.resolve() for folder in textured_folders for p in folder.glob("*/BUILDING/*/*.gltf")},
+        }
+    ) if reusable else active_source_count
+    source_count = total_source_count
     terrain = Terrain(master / "hk_terrain_5m.npz")
     # Source colours are linear RGB. PNG diffuse textures store sRGB.
     grey = round((1.055 * .8 ** (1 / 2.4) - .055) * 255)
@@ -238,6 +315,18 @@ def build(folders, regions, output, textured_folders=(), texture_cache=None, mas
     create_building_texture(base_textures["BUILDINGS"], (142, 136, 126), seed=7492)
     create_building_texture(base_textures["GOV_BUILDINGS"], (158, 158, 154), seed=18431)
     results, provenance = [], []
+    if reusable and prev_prepared is not None:
+        reused_ids = set(reusable)
+        for row in regions:
+            if row["id"] not in reused_ids:
+                continue
+            model_row = reusable[row["id"]]
+            shutil.copy2(reuse_from / model_row["file"], output / model_row["file"])
+            results.append(model_row)
+        provenance.extend(b for b in prev_prepared.get("buildings", []) if b.get("region") in reused_ids)
+        active_ids = {b["id"] for cands in grouped.values() for b in cands} | {s["id"] for s in skipped}
+        skipped.extend(s for s in prev_prepared.get("skipped", []) if s.get("id") not in active_ids)
+        print(f"Reused {len(reused_ids)} unchanged official building region(s) from {reuse_from.name}", flush=True)
     primary = regions[0]
     spawn = scan(primary["model"], full=False, require_spawns=False)["logical_nodes"]["AC_PIT_0"]["matrix"]
     start = geo.Point(primary["origin"] + np.array([spawn[12], -spawn[14]]))
@@ -273,7 +362,7 @@ def build(folders, regions, output, textured_folders=(), texture_cache=None, mas
                                         "native_top_m": float(vertices[:, 2].max()),
                                         "footprint_hull_iou": record["footprint_hull_iou"],
                                         "building_object_id": record["building_object_id"]})
-    for row in regions:
+    for row in active_regions:
         candidates = grouped.get(row["id"], [])
         if not candidates:
             continue
@@ -417,6 +506,8 @@ def build(folders, regions, output, textured_folders=(), texture_cache=None, mas
                 "material": "Native source-grey diffuse and mipmapped LandsD facade and roof atlases",
                 "textured_source_folders": [p.relative_to(ROOT).as_posix() if p.is_relative_to(ROOT) else str(p)
                                              for p in textured_folders],
+                "textured_source_sheets": sorted(current_sheets),
+                "reused_regions": sorted(reusable),
                 "source": "Lands Department 3D Visualisation Map BUILDING models",
                 "runtime_test": "pending player test"}
     save(output / "prepared.json", prepared)
@@ -435,6 +526,8 @@ def main():
                         help="Extracted Individualised tiles, with SHEET/BUILDING/model/model.gltf folders.")
     parser.add_argument("--texture-cache", type=Path,
                         help="Existing verified official-building folder supplying cached facade DDS files.")
+    parser.add_argument("--reuse-from", type=Path,
+                        help="Existing verified official-building folder supplying unchanged regional KN5s.")
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
     regions = regional_inputs(args.source_root.resolve())
@@ -444,10 +537,11 @@ def main():
     texture_cache = cache_candidate.resolve() if cache_candidate.is_dir() else None
     if texture_cache:
         verify_manifest(texture_cache)
+    reuse_from = args.reuse_from.resolve() if args.reuse_from is not None else None
     with TemporaryDirectory(dir=args.output.parent, prefix=".official_buildings_") as temporary:
         staged = Path(temporary) / "buildings"
         summary = build(folders, regions, staged, [p.resolve() for p in (args.textured_root or [])],
-                        texture_cache, master=args.master)
+                        texture_cache, master=args.master, reuse_from=reuse_from)
         publish(staged, args.output)
     print(json.dumps(summary, indent=2))
 
